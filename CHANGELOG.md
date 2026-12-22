@@ -17,6 +17,8 @@ While it does, the usual 0.x reading applies:
 
 ## Unreleased
 
+- Drupal core 11.4.15 and JSON:API Resources 1.10.0, for the security
+  advisories SA-CORE-2026-020 and SA-CONTRIB-2026-0417.
 - The hosted demo runs in one Lagoon environment, `main`: Drupal, and a
   storefront that generates from it when its container starts, then serves
   the generated site with Drupal's paths proxied on the same origin. Each
