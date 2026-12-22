@@ -139,6 +139,9 @@
         "patches": {
             "drupal/core": {
                 "#2942975 Expose Layout Builder data to REST and JSON:API, rerolled for Drupal 11": "patches/2942975-layout-builder-jsonapi-drupal11.patch"
+            },
+            "drupal/recipe_installer_kit": {
+                "Install a profile that lists its own recipes on Drupal 11.5": "patches/recipe-installer-kit-drupal-11.5.patch"
             }
         }
     }

@@ -1,0 +1,18 @@
+--- a/src/Hooks.php
++++ b/src/Hooks.php
+@@ -338,7 +338,15 @@
+       return [];
+     }
+ 
++    // Drupal 11.5 applies a profile's `recipes` here itself, and expects a plain
++    // list of paths. This kit's `recipes` is a map of package names, which the
++    // loop below applies.
++    $recipes = $install_state['profile_info']['recipes'] ?? NULL;
++    unset($install_state['profile_info']['recipes']);
+     $batch = install_profile_modules($install_state);
++    if ($recipes !== NULL) {
++      $install_state['profile_info']['recipes'] = $recipes;
++    }
+ 
+     $recipe_operations = [];
+     foreach ($recipes_to_apply as $name) {

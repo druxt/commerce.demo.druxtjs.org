@@ -19,6 +19,8 @@ While it does, the usual 0.x reading applies:
 
 - Drupal core 11.4.15 and JSON:API Resources 1.10.0, for the security
   advisories SA-CORE-2026-020 and SA-CONTRIB-2026-0417.
+- Drupal core 11.5.1. A patch to Recipe Installer Kit lets Commerce Kickstart
+  install on it.
 - The hosted demo runs in one Lagoon environment, `main`: Drupal, and a
   storefront that generates from it when its container starts, then serves
   the generated site with Drupal's paths proxied on the same origin. Each
