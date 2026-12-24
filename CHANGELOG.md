@@ -21,6 +21,9 @@ While it does, the usual 0.x reading applies:
   advisories SA-CORE-2026-020 and SA-CONTRIB-2026-0417.
 - Drupal core 11.5.1. A patch to Recipe Installer Kit lets Commerce Kickstart
   install on it.
+- Drupal Commerce 3.4.0, Commerce API 1.0.0-rc8 and Commerce Kickstart's demo
+  content 1.3.1, with the contrib modules they bring along. With Simple OAuth
+  6.1.5, `composer audit` reports no advisories.
 - The hosted demo runs in one Lagoon environment, `main`: Drupal, and a
   storefront that generates from it when its container starts, then serves
   the generated site with Drupal's paths proxied on the same origin. Each
