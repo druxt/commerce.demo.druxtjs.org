@@ -14,7 +14,7 @@
  *
  * The same pipeline is also triggered by `npm install` at the repository
  * root on a fresh checkout (scripts/postinstall.mjs) - that is what
- * makes `npx giget gh:druxt/quickstart-druxt-commerce my-site --install`
+ * makes `npx giget gh:druxt/druxt-example-commerce my-site --install`
  * install everything, not just the (empty) root package.
  */
 

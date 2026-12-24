@@ -55,7 +55,7 @@ function buildLlmsTxt(docs, { origin }) {
     listItem('DruxtJS', 'https://druxtjs.org', 'The framework the storefront is built with, for Drupal and Vue fully decoupled.'),
     listItem(
       'Source code',
-      'https://github.com/druxt/commerce.demo.druxtjs.org',
+      'https://github.com/druxt/druxt-example-commerce',
       'This demo, Drupal and Nuxt, in one repository.'
     ),
     listItem(

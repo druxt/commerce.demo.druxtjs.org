@@ -155,7 +155,7 @@ export default async () => ({
   // The demo layer's links and notice. Styled here by UnoCSS, so the
   // module's own stylesheet stays out.
   druxtDemo: {
-    source: 'https://github.com/druxt/commerce.demo.druxtjs.org',
+    source: 'https://github.com/druxt/druxt-example-commerce',
     docs: 'https://druxtjs.org',
     notice: 'A demo. Carts and orders are real in Drupal, no money moves, and the daily reset wipes them.',
     css: false,
