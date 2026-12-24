@@ -11,7 +11,7 @@
     "og:card": "node scripts/render-og.mjs",
     "postinstall": "patch-package",
     "serve": "node server/start.js",
-    "dev:mock": "node scripts/mock-dev.mjs"
+    "dev:mock": "node scripts/dev.mjs"
   },
   "dependencies": {
     "@druxt-contrib/node-preview": "file:vendor/druxt-node-preview",
