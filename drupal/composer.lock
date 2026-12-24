@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ba2638039ae9643c6e1f1fb4ed478bca",
+    "content-hash": "29c50ffe56c9ad4a7bdc0ce4c615bec3",
     "packages": [
         {
             "name": "amazeeio/drupal_integrations",
@@ -4396,16 +4396,16 @@
         },
         {
             "name": "drupal/core-project-message",
-            "version": "11.4.15",
+            "version": "12.0.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/drupal/core-project-message.git",
-                "reference": "f921f1c88502d559f77a9c86c87ce9bfd8082d07"
+                "reference": "b2544a27fbaa7ba47cbdb8cca27cbcba5cc8e87f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/drupal/core-project-message/zipball/f921f1c88502d559f77a9c86c87ce9bfd8082d07",
-                "reference": "f921f1c88502d559f77a9c86c87ce9bfd8082d07",
+                "url": "https://api.github.com/repos/drupal/core-project-message/zipball/b2544a27fbaa7ba47cbdb8cca27cbcba5cc8e87f",
+                "reference": "b2544a27fbaa7ba47cbdb8cca27cbcba5cc8e87f",
                 "shasum": ""
             },
             "require": {
@@ -4416,7 +4416,7 @@
             "extra": {
                 "class": "Drupal\\Composer\\Plugin\\ProjectMessage\\MessagePlugin",
                 "branch-alias": {
-                    "dev-main": "11.x-dev"
+                    "dev-main": "12.x-dev"
                 }
             },
             "autoload": {
@@ -4434,9 +4434,10 @@
                 "drupal"
             ],
             "support": {
-                "source": "https://github.com/drupal/core-project-message/tree/11.5.0"
+                "source": "https://github.com/drupal/core-project-message/tree/12.0.1"
             },
-            "time": "2026-01-07T19:00:53+00:00"
+            "time": "2026-11-04T13:07:14+00:00",
+            "published-time": "2026-12-16T18:22:43+00:00"
         },
         {
             "name": "drupal/core-recipe-unpack",
@@ -14395,5 +14396,5 @@
     "platform-overrides": {
         "php": "8.3"
     },
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
