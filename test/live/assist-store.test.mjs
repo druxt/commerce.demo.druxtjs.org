@@ -21,6 +21,8 @@ const panel = async () => {
   const refs = []
   const live = {
     session: 'SESS22',
+    // What the socket says of a message: it went out, or was dropped.
+    up: true,
     thread: { code: '' },
     onThread: (fn) => {
       listeners.push(fn)
@@ -33,10 +35,13 @@ const panel = async () => {
     },
     resetConversation: () => (live.thread.code = ''),
     turn: (author, text, picks, extra) => {
+      if (!live.up) return false
       turns.push([author, text])
       refs.push(extra.ref)
+      return true
     },
-    wait: () => turns.push(['wait']),
+    wait: () => live.up && !!turns.push(['wait']),
+    cancelWait: () => live.up && !!turns.push(['cancel']),
   }
   const app = {
     $live: live,
@@ -256,4 +261,63 @@ test('a person who cannot come leaves the shopper with the concierge, and says w
   await p.hears('refused', { message: 'No operator session is open for this visit.' })
   assert.equal(p.state.threadState, 'concierge')
   assert.match(p.state.messages.at(-1).text, /No operator session/)
+})
+
+test('asking for a person on a socket that is down keeps the concierge, and says so', async () => {
+  const p = await panel()
+  const open = p.dispatch('openPanel')
+  await settle()
+  await p.opened()
+  await open
+  p.live.up = false
+  await p.dispatch('talk')
+  assert.equal(p.state.threadState, 'concierge')
+  assert.match(p.state.messages.at(-1).text, /live connection is down/)
+  p.live.up = true
+  await p.dispatch('talk')
+  assert.equal(p.state.threadState, 'waiting')
+  // The operators still have it until the hub hears of a cancel.
+  p.live.up = false
+  await p.dispatch('cancelWait')
+  assert.equal(p.state.threadState, 'waiting')
+  p.live.up = true
+  await p.dispatch('cancelWait')
+  assert.equal(p.state.threadState, 'concierge')
+})
+
+test('an answer for a conversation that ended does not go on the one after it', async () => {
+  const p = await panel()
+  const open = p.dispatch('openPanel')
+  await settle()
+  await p.opened(0, 'OLD')
+  await open
+  const asked = p.dispatch('ask', 'A gift')
+  await settle()
+  p.live.thread.code = ''
+  await p.hears('ended')
+  const again = p.dispatch('openPanel')
+  await settle()
+  await p.opened(1, 'NEW')
+  await again
+  const before = p.turns.length
+  p.posts[0].answer('For the old one.')
+  await asked
+  assert.equal(p.turns.length, before)
+  assert.ok(!p.said().includes('For the old one.'))
+  assert.equal(p.state.pending, false)
+})
+
+test('an answer for a conversation that ended still shows when no other took its place', async () => {
+  const p = await panel()
+  const open = p.dispatch('openPanel')
+  await settle()
+  await p.opened()
+  await open
+  const asked = p.dispatch('ask', 'A gift')
+  await settle()
+  p.live.thread.code = ''
+  await p.hears('ended')
+  p.posts[0].answer('Here you go.')
+  await asked
+  assert.deepEqual(p.said(), ['A gift', 'Here you go.'])
 })

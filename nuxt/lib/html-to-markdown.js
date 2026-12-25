@@ -138,7 +138,15 @@ const marks = (outer, inner) =>
  * @returns {string} The Markdown.
  */
 const joined = (pieces) => {
-  const [first, last] = [(text) => [...text][0] || '', (text) => [...text].pop() || '']
+  const [first, last] = [(text) => [...text.slice(0, 2)][0] || '', (text) => [...text.slice(-2)].pop() || '']
+  // For each piece, the next one that has anything in it.
+  const following = []
+  let next
+  for (let index = pieces.length - 1; index >= 0; index--) {
+    following[index] = next
+    const piece = pieces[index]
+    if (typeof piece === 'string' ? piece : piece.inner) next = piece
+  }
   let out = ''
   pieces.forEach((piece, index) => {
     if (typeof piece === 'string') {
@@ -150,7 +158,7 @@ const joined = (pieces) => {
       out += piece.inner
       return
     }
-    const next = pieces.slice(index + 1).find((p) => (typeof p === 'string' ? p : p.inner))
+    const next = following[index]
     // An emphasis right after this one starts with a marker of its own.
     const follows = !next ? '' : typeof next === 'string' ? first(next) : /^\s/.test(next.inner) ? ' ' : '*'
     const [marker, element] = EMPHASIS[piece.tag]

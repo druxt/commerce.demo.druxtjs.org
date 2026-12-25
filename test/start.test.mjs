@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 
 import { fetchPage } from '../nuxt/scripts/loading.mjs'
-import { backendBeside, plan, ready } from '../nuxt/scripts/start.mjs'
+import { backendBeside, main, plan, ready } from '../nuxt/scripts/start.mjs'
 
 test('with nothing asked, the port and the host are the ones nuxt.config.js takes', () => {
   assert.deepEqual(plan([], {}), {
@@ -79,4 +79,26 @@ test('the mock is ready at its first good answer, with no fetch in Node', async 
   })
   await ready({ url, attempts: 5, wait: 1 })
   assert.equal(asked, 3)
+})
+
+test('a second launch finds the demo whose mock gave way to it', async () => {
+  const asked = []
+  const running = async ({ url, site }) => {
+    asked.push([url, site])
+    return true
+  }
+  const said = []
+  const parts = {
+    running,
+    log: (line) => said.push(line),
+    spare: () => assert.fail('no port is needed'),
+  }
+  await main([], { ...parts, env: { PORT: '3005' } })
+  await main([], { ...parts, env: {} })
+  const [moved, usual] = asked
+  // The moved mock's port is not known, so the site answers for both.
+  assert.equal(moved[0], moved[1])
+  assert.match(usual[0], /:3005\/jsonapi$/)
+  assert.equal(said.length, 2)
+  assert.match(said[0], /already running/)
 })

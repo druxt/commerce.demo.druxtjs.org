@@ -364,19 +364,20 @@ export default (context, inject) => {
       })
     },
 
-    /** One turn of the thread, by the visitor or relayed from the concierge. */
+    /** One turn of the thread, by the visitor or relayed from the concierge. Whether it went out. */
     turn(author, text, picks, extra = {}) {
-      if (!thread.code) return
-      $sockets.send('turn', threadChannel(), { author, text, picks, ...extra })
+      if (!thread.code) return false
+      return $sockets.send('turn', threadChannel(), { author, text, picks, ...extra })
     },
 
-    /** Ask for a person; the consoles of the session this tab is in hear it. */
+    /** Ask for a person; the consoles of the session this tab is in hear it. Whether it went out. */
     wait() {
-      if (thread.code) $sockets.send('wait', threadChannel(), { session })
+      return !!thread.code && $sockets.send('wait', threadChannel(), { session })
     },
 
+    /** Take that back. Whether it went out. */
     cancelWait() {
-      if (thread.code) $sockets.send('cancel', threadChannel(), {})
+      return !!thread.code && $sockets.send('cancel', threadChannel(), {})
     },
 
     /** A fresh conversation: the old code is left behind. */

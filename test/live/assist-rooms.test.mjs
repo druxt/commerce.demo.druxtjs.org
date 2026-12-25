@@ -106,8 +106,23 @@ test('a visitor opens a conversation, turns are written and replayed on a new jo
 
 test('a dead code is refused and a stranger cannot speak in a thread', async () => {
   const s = setup()
-  await s.hub.enter(s.handler, 'assist:ZZZZZZ', client('x'))
-  assert.deepEqual(errorsTo(s.hub, 'x'), ['That conversation has ended.'])
+  // Joining says nothing about a code, and nobody without a key or a token
+  // makes the hub ask Drupal about one.
+  const x = client('x')
+  const dead = 'assist:ZZZZZZ'
+  await s.hub.enter(s.handler, dead, x)
+  assert.deepEqual(errorsTo(s.hub, 'x'), [])
+  await s.handler.message(s.hub, dead, x, 'resume', { key: 'guess' })
+  await s.handler.message(s.hub, dead, x, 'claim', { token: 'guess' })
+  await s.handler.message(s.hub, dead, x, 'turn', { text: 'hi' })
+  assert.deepEqual(errorsTo(s.hub, 'x'), [
+    'That conversation is not yours, or has ended.',
+    'Only an operator can claim a thread.',
+    'This is not your conversation.',
+  ])
+  assert.deepEqual(s.drupal.writes, [])
+  await s.handler.message(s.hub, dead, x, 'resume', { key: keyOf('ZZZZZZ') })
+  assert.equal(errorsTo(s.hub, 'x').at(-1), 'That conversation has ended.')
   const code = await open(s, client('v'))
   const stranger = client('s')
   await s.handler.message(s.hub, `assist:${code}`, stranger, 'turn', {
@@ -603,6 +618,7 @@ test('a wait whose session is over comes back to the concierge', async () => {
 const claimed = async (s, id = 'c') => {
   const v = client('v')
   const code = await open(s, v)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'wait', {})
   const c = client(id)
   await watch(s, c)
   await s.hub.enter(s.handler, `assist:${code}`, c)
@@ -741,6 +757,7 @@ test('a claim given up while Drupal is slow leaves the visitor with the concierg
   const s = setup()
   const v = client('v')
   const code = await open(s, v)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'wait', {})
   const c = client('c')
   await watch(s, c)
   await s.hub.enter(s.handler, `assist:${code}`, c)
@@ -787,6 +804,53 @@ test('a console that signs out loses the threads it claimed, and a claim still b
   answer()
   await claim
   assert.equal(t.operator, null)
+})
+
+test('a console that signs out while its token is checked does not follow the threads', async () => {
+  const waiting = []
+  const slow = async (url, bearer) => {
+    await new Promise((resolve) => waiting.push(resolve))
+    return accountOf(url, bearer)
+  }
+  const s = setup(drupalStub(), { accountOf: slow })
+  const code = await open(s, client('v'))
+  const c = client('c')
+  const list = watch(s, c)
+  await until(() => waiting.length === 1)
+  await s.hub.exit(s.handler, 'assist:new', c)
+  // Back in the room, with nobody signed in.
+  await s.hub.enter(s.handler, 'assist:new', c)
+  waiting[0]()
+  await list
+  assert.equal(s.handler.watchersOf('SESS22').size, 0)
+  assert.ok(!s.hub.sent.some((m) => m.to === 'c' && m.type === 'threads'))
+  await say(s, code, s.hub.clients.get('v'), 'Is anyone there?')
+  assert.ok(!s.hub.sent.some((m) => m.to === 'c'))
+})
+
+test('a claim from before a sign-out does not count for the next one to sign in', async () => {
+  let held = false
+  let answer
+  const slow = async (url, bearer) => {
+    if (held) await new Promise((resolve) => (answer = resolve))
+    return accountOf(url, bearer)
+  }
+  const s = setup(drupalStub(), { accountOf: slow })
+  const v = client('v')
+  const code = await open(s, v)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'wait', {})
+  const c = client('c')
+  await watch(s, c)
+  await s.hub.enter(s.handler, `assist:${code}`, c)
+  held = true
+  const claim = s.handler.message(s.hub, `assist:${code}`, c, 'claim', { token: operatorToken })
+  await until(() => answer)
+  held = false
+  await s.hub.exit(s.handler, 'assist:new', c)
+  await watch(s, c)
+  answer()
+  await claim
+  assert.equal(s.handler.threads.get(code).operator, null)
 })
 
 test('a visitor that left before its code came does not hold the thread', async () => {
@@ -845,4 +909,114 @@ test("an invitation in the shopper's address is not shown to the operator", asyn
     .filter((m) => m.to === 'c' && m.type === 'assist:thread')
     .at(-1).payload
   assert.equal(route, '/catalogue?q=hat')
+})
+
+test('a console hears no words of a shopper who has not asked for a person, and cannot claim the thread', async () => {
+  const s = setup()
+  const v = client('v')
+  const code = await open(s, v)
+  await say(s, code, v, 'A private question')
+  const c = client('c')
+  await watch(s, c)
+  await say(s, code, v, 'Another one')
+  const claim = () =>
+    s.handler.message(s.hub, `assist:${code}`, c, 'claim', { token: operatorToken })
+  await s.hub.enter(s.handler, `assist:${code}`, c)
+  await claim()
+  assert.match(errorsTo(s.hub, 'c')[0], /has not asked for a person/)
+  const heard = s.hub.sent.filter((m) => m.to === 'c')
+  assert.ok(!/private|Another/.test(JSON.stringify(heard)))
+  assert.equal(heard.find((m) => m.type === 'assist:thread').payload.messages, 2)
+  // Asked, the whole thread comes. Taken back, a claim is too late.
+  await s.handler.message(s.hub, `assist:${code}`, v, 'wait', {})
+  const waiting = s.hub.sent.find((m) => m.to === 'c' && m.type === 'assist:waiting').payload
+  assert.deepEqual(
+    waiting.turns.map((x) => x.body),
+    ['A private question', 'Another one']
+  )
+  await s.handler.message(s.hub, `assist:${code}`, v, 'cancel', {})
+  await claim()
+  assert.equal(s.handler.threads.get(code).operator, null)
+  assert.deepEqual(s.hub.sent.filter((m) => m.type === 'assist:thread').pop().payload.turns, [])
+})
+
+test('a cancel that comes while a claim is checked wins', async () => {
+  let held = false
+  let answer
+  const slow = async (url, bearer) => {
+    if (held) await new Promise((resolve) => (answer = resolve))
+    return accountOf(url, bearer)
+  }
+  const s = setup(drupalStub(), { accountOf: slow })
+  const v = client('v')
+  const code = await open(s, v)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'wait', {})
+  const c = client('c')
+  await watch(s, c)
+  await s.hub.enter(s.handler, `assist:${code}`, c)
+  held = true
+  const claim = s.handler.message(s.hub, `assist:${code}`, c, 'claim', { token: operatorToken })
+  await until(() => answer)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'cancel', {})
+  answer()
+  await claim
+  assert.equal(s.handler.threads.get(code).state, 'concierge')
+  assert.ok(!s.hub.sent.some((m) => m.type === 'operator'))
+})
+
+test('a console that reloads can take its thread again, and one that handed it back cannot', async () => {
+  const s = setup()
+  const { c, code, t } = await claimed(s)
+  const claim = () =>
+    s.handler.message(s.hub, `assist:${code}`, c, 'claim', { token: operatorToken })
+  await s.hub.exit(s.handler, 'assist:new', c)
+  assert.equal(t.operator, null)
+  await watch(s, c)
+  await claim()
+  assert.equal(t.operator, 'c')
+  await s.handler.message(s.hub, `assist:${code}`, c, 'handback', {})
+  await claim()
+  assert.equal(t.operator, null)
+})
+
+test('everybody together opens so many conversations a minute', async () => {
+  const s = setup(drupalStub(), { rand: Math.random })
+  for (let i = 0; i < 130; i++) {
+    const v = client(`v${i}`)
+    await s.hub.enter(s.handler, 'assist:new', v)
+    await s.handler.message(s.hub, 'assist:new', v, 'open', {})
+  }
+  assert.equal(s.hub.sent.filter((m) => m.type === 'conversation').length, 120)
+  assert.match(errorsTo(s.hub, 'v129')[0], /busy/)
+})
+
+test('a thread let go of during a write is read back after it, and writes no more', async () => {
+  const drupal = drupalStub()
+  const { post, get } = drupal
+  const held = []
+  const order = []
+  drupal.post = async (path, document) => {
+    await new Promise((resolve) => held.push(resolve))
+    order.push(document.data.attributes.field_body || 'conversation')
+    return post(path, document)
+  }
+  drupal.get = async (path) => {
+    order.push('read')
+    return get(path)
+  }
+  const s = setup(drupal, { owedMax: 0 })
+  const v = client('v')
+  await s.hub.enter(s.handler, 'assist:new', v)
+  s.handler.message(s.hub, 'assist:new', v, 'open', {})
+  const [code] = s.handler.threads.keys()
+  await s.hub.enter(s.handler, `assist:${code}`, v)
+  say(s, code, v, 'Never written')
+  await s.hub.exit(s.handler, `assist:${code}`, v)
+  assert.equal(s.handler.threads.size, 0)
+  const back = resume(s, v, code)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.deepEqual(order, [])
+  held.shift()()
+  await back
+  assert.deepEqual(order, ['conversation', 'read'])
 })

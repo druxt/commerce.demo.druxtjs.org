@@ -176,3 +176,19 @@ test('a hand back on a closed socket keeps the thread', () => {
   assert.equal(c.state.selected, '')
   assert.deepEqual(c.sent, [['handback', 'assist:AAAAAA']])
 })
+
+test('signing in again before the socket is back follows the threads after the old rooms are left', () => {
+  const c = console_({ connected: false })
+  c.run('claim', 'AAAAAA')
+  c.run('unfollow')
+  c.run('follow', 'SESS22')
+  c.$sockets.open = true
+  c.hear('hello')
+  assert.deepEqual(c.sent, [
+    ['leave', 'assist:new'],
+    ['join', 'assist:new'],
+    ['leave', 'assist:AAAAAA'],
+    ['list', 'assist:new'],
+  ])
+  c.run('unfollow')
+})

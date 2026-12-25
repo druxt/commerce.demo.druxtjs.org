@@ -10,6 +10,7 @@ const CHIPS = ['A gift under $40', 'Furnishing a dining room', 'Something to rea
 const SCRIPTED_DELAY = 400
 // How long a question waits for the hub's replay once the conversation is open.
 const REPLAY_WAIT = 3000
+const OFFLINE = 'The live connection is down. Try again in a moment.'
 
 // The conversation being opened, which a question waits for.
 let connecting
@@ -227,6 +228,7 @@ export const actions = {
     say({ role: 'user', text }, 'visitor', undefined, { route: this.$router.currentRoute.fullPath, cartCount: rootState.cart.lines.length })
     if (getters.paused) return
     commit('pending', true)
+    const thread = state.conversation
     const started = Date.now()
     let answer
     try {
@@ -247,6 +249,9 @@ export const actions = {
     // The conversation was reset: this answers a question that is gone, and
     // the one being thought about now is another.
     if (asked !== generation) return
+    // The hub let go of the conversation, and another took its place: the
+    // answer is not for that one. With none in its place it shows here.
+    if (connecting || (state.conversation && state.conversation !== thread)) return commit('pending', false)
     // A person was asked for, or arrived, while the concierge thought: their
     // thread, not its.
     if (getters.paused) return commit('pending', false)
@@ -268,16 +273,18 @@ export const actions = {
     const say = (role, author, text) => {
       const ref = turnRef()
       commit('push', { role, text, unheard: ref })
-      live.turn(author, text, undefined, { ref })
+      return live.turn(author, text, undefined, { ref })
     }
-    say('user', 'visitor', 'Can I talk to a person?')
+    // Nobody hears it on a socket that is down, so the concierge goes on.
+    if (!say('user', 'visitor', 'Can I talk to a person?')) return commit('push', { role: 'sys', text: OFFLINE })
     say('bot', 'concierge', 'Asking the operator. They get this thread as it is, with what you asked.')
-    live.wait()
-    commit('threadState', { threadState: 'waiting' })
+    if (live.wait()) commit('threadState', { threadState: 'waiting' })
+    else commit('push', { role: 'sys', text: OFFLINE })
   },
 
   cancelWait({ commit }) {
-    if (this.$live) this.$live.cancelWait()
+    // An operator can still take a thread whose cancel was lost.
+    if (this.$live && !this.$live.cancelWait()) return commit('push', { role: 'sys', text: OFFLINE })
     commit('threadState', { threadState: 'concierge' })
   },
 

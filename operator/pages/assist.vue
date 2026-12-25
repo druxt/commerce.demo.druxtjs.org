@@ -33,12 +33,12 @@
               :class="t.code === selected && 'bg-paper-2'"
               @click="select(t.code)"
             >
-              <span class="text-14px font-600 leading-snug">{{ t.question || 'No question yet' }}</span>
+              <span class="text-14px font-600 leading-snug">{{ t.asked ? t.question || 'No question yet' : 'Has not asked for a person' }}</span>
               <span class="text-12px text-ink-2 flex gap-2 flex-wrap">
                 <span>{{ t.visitorName || 'anonymous' }}</span>
                 <span v-if="t.state === 'waiting'" class="text-err-3 font-600">waiting {{ since(t.waitingSince) }}</span>
                 <span v-else-if="t.state === 'with_operator'">with {{ t.operatorName }}</span>
-                <span>{{ t.turns.length }} {{ t.turns.length === 1 ? 'message' : 'messages' }}</span>
+                <span>{{ t.messages }} {{ t.messages === 1 ? 'message' : 'messages' }}</span>
               </span>
             </button>
           </template>
@@ -49,8 +49,8 @@
           <div class="px-4 py-3.5 border-b border-line flex items-center gap-3 flex-wrap">
             <b class="text-14px">{{ current.visitorName || 'anonymous' }}</b>
             <span class="mono">{{ current.route ? `on ${current.route}` : '' }}{{ current.cartCount ? ` · cart ${current.cartCount} ${current.cartCount === 1 ? 'item' : 'items'}` : '' }} · session {{ code }}</span>
-            <button v-if="current.state !== 'with_operator'" type="button" class="btn-primary btn-sm ml-auto" :disabled="busy" @click="claim">Claim this thread</button>
-            <span v-else class="pill border-teal-3 bg-teal-2 text-teal-4 ml-auto">{{ current.operatorName === me ? 'yours' : `with ${current.operatorName}` }}</span>
+            <button v-if="current.asked && current.state !== 'with_operator'" type="button" class="btn-primary btn-sm ml-auto" :disabled="busy" @click="claim">Claim this thread</button>
+            <span v-else-if="current.asked" class="pill border-teal-3 bg-teal-2 text-teal-4 ml-auto">{{ current.operatorName === me ? 'yours' : `with ${current.operatorName}` }}</span>
           </div>
           <div ref="transcript" class="p-4 flex flex-col gap-3 bg-paper-2 max-h-[50vh] overflow-auto">
             <div
@@ -65,7 +65,8 @@
               {{ t.body }}
               <p v-if="t.picks && t.picks.length" class="mono mt-1" :class="t.author !== 'concierge' && 'text-line'">{{ t.picks.map((p) => p.sku).join(' · ') }}</p>
             </div>
-            <p v-if="!current.turns.length" class="text-13px text-ink-2">Nothing said yet.</p>
+            <p v-if="!current.asked" class="text-13px text-ink-2">With the concierge. What they said shows here once they ask for a person.</p>
+            <p v-else-if="!current.turns.length" class="text-13px text-ink-2">Nothing said yet.</p>
           </div>
 
           <!-- The composer, once the thread is yours. -->

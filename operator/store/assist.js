@@ -1,3 +1,5 @@
+import { leaveWhenBack } from '../lib/leave.js'
+
 // The session's assist threads, as the hub tells them: waiting ones to
 // claim, claimed ones to answer. The console joins a thread's room to claim
 // it and speaks on it as the operator.
@@ -87,7 +89,7 @@ export const actions = {
 
   // Signed out, or the session ended: nothing of its threads is heard here
   // after this, and the ones this console had go back to the concierge.
-  unfollow({ commit }) {
+  unfollow({ state, commit }) {
     stopListening()
     const sockets = this.$sockets
     const channels = ['assist:new', ...claimed, ...claiming.keys()]
@@ -95,13 +97,10 @@ export const actions = {
     claimed.forEach((channel) => sockets.leave(channel))
     claimed.clear()
     sockets.leave('assist:new')
-    // The hub keeps a socket's rooms while it reconnects, so one that is down
-    // leaves them when it is back.
     if (!sockets.send('leave', 'assist:new')) {
-      const off = sockets.on('hello', () => {
-        off()
-        channels.forEach((channel) => sockets.send('leave', channel))
-      })
+      leaveWhenBack(sockets, channels, (channel) =>
+        channel === 'assist:new' ? !!state.following : claimed.has(channel) || claiming.has(channel)
+      )
     }
     commit('following', '')
     commit('threads', [])

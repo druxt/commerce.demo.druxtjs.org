@@ -4,9 +4,10 @@
  * A visitor opens a conversation on `assist:new` and gets a code; the thread
  * lives on `assist:<code>`. Every turn the visitor's panel makes, its own and
  * the concierge's, comes here as `turn` and is written to Drupal as a `chat`
- * message, so the thread survives a reload: a join replays it. `wait` asks
- * for a person; the consoles on the visitor's session hear it with the
- * transcript. A console `claim`s with an operator token, joins the room, and
+ * message, so the thread survives a reload: a `resume` replays it. `wait`
+ * asks for a person; the consoles on the visitor's session hear it with the
+ * transcript. Until then they hear that the thread is there, and none of its
+ * words, and nobody can claim it. A console `claim`s with an operator token, joins the room, and
  * from then the visitor's panel stops asking the concierge and the two talk
  * through `turn`. `handback` returns the thread to the concierge.
  *
@@ -18,7 +19,8 @@
  * the key's holder is the visitor, and only the visitor and the operator
  * who claimed the thread hear its turns, so a code read off a screen or a
  * shared link shows nothing. The key is an HMAC of the code, so a hub that
- * restarts still knows it.
+ * restarts still knows it. A thread the hub let go of is read from Drupal
+ * only for the key's holder or an operator.
  *
  * The hub decides and tells its clients at once, and what Drupal has yet to
  * hear is written after, a thread's writes one at a time. So a slow Drupal
@@ -26,6 +28,7 @@
  */
 const { createHmac, randomUUID, timingSafeEqual } = require('crypto')
 const { roomCode, isCode } = require('./code')
+const { visits } = require('./visits')
 
 const STATES = ['concierge', 'waiting', 'with_operator', 'closed']
 const AUTHORS = ['visitor', 'concierge', 'operator']
@@ -42,6 +45,8 @@ const RETRY_MS = 5000
 const RETRY_MAX = 5 * 60 * 1000
 // Conversations one client may open in a minute: each is a write to Drupal.
 const OPENS_PER_MINUTE = 10
+// And all of them together, however many clients ask.
+const ALL_OPENS_PER_MINUTE = 120
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
 /**
@@ -68,8 +73,13 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
   const codes = new Set()
   // Console client ids watching a session's threads.
   const watchers = new Map()
+  const following = visits()
   // When each client opened its latest conversations.
   const opens = new WeakMap()
+  // And everybody's, for the limit they share.
+  let opened = []
+  // The last writes of threads the hub let go of, by code.
+  const ending = new Map()
   let hubApi = null
 
   const fail = (hub, client, channel, message) => hub.send(client, 'error', channel, { message })
@@ -100,13 +110,16 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
     }
   }
 
+  // What a console hears of a thread: its words only once a person was asked for.
   const summary = (t) => ({
     code: t.code,
+    asked: !!t.asked,
     session: t.session,
     state: t.state,
     operatorName: t.operatorName || '',
-    question: [...t.turns].reverse().find((x) => x.author === 'visitor')?.body || '',
-    turns: t.turns,
+    question: (t.asked && [...t.turns].reverse().find((x) => x.author === 'visitor')?.body) || '',
+    turns: t.asked ? t.turns : [],
+    messages: t.turns.length,
     waitingSince: t.waitingSince || 0,
     route: t.route || '',
     cartCount: t.cartCount || 0,
@@ -140,7 +153,7 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
   // looks again.
   const write = async (t) => {
     try {
-      while (owed(t)) {
+      while (!t.gone && owed(t)) {
         const record = recordOf(t)
         if (!t.id) {
           const created = await create('/jsonapi/message/conversation', {
@@ -187,9 +200,10 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
     if (!t.saving) {
       t.saving = write(t).then(() => {
         t.saving = null
+        if (t.gone) return
         if (!t.failures) return owed(t) ? save(t) : prune()
         prune()
-        if (threads.get(t.code) !== t) return
+        if (t.gone) return
         t.retry = setTimeout(() => save(t), Math.min(retryMs * t.failures, RETRY_MAX))
         // A hub that stops does not wait for it.
         if (t.retry.unref) t.retry.unref()
@@ -216,12 +230,19 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
     for (const t of oldest(idle.filter(owed), owedMax)) {
       clearTimeout(t.retry)
       threads.delete(t.code)
+      // It writes no more, and the thread is not read back during its last write.
+      t.gone = true
+      if (t.saving) ending.set(t.code, t.saving.then(() => ending.delete(t.code)))
       log(`conversation ${t.code}: let go of before Drupal had it`)
     }
   }
 
-  /** The thread goes back to the concierge. */
-  const giveBack = (hub, t) => {
+  /**
+   * The thread goes back to the concierge. An operator can take it again when
+   * the console went away, but not once the thread was handed back.
+   */
+  const giveBack = (hub, t, { asked = false } = {}) => {
+    t.asked = asked
     t.operator = null
     t.operatorName = ''
     t.state = 'concierge'
@@ -236,6 +257,7 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
    */
   const recover = async (code) => {
     try {
+      await ending.get(code)
       const found = await drupal.get(
         `/jsonapi/message/conversation?filter[field_code]=${encodeURIComponent(code)}&fields[message--conversation]=field_code,field_session,field_state`
       )
@@ -267,6 +289,8 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
         code,
         session,
         state: waiting ? 'waiting' : row.attributes.field_state === 'closed' ? 'closed' : 'concierge',
+        // The operator's console may be back for it.
+        asked: waiting || (row.attributes.field_state === 'with_operator' && !!registry.get(session)),
         // Drupal does not keep when the wait began, so it counts from the recovery.
         waitingSince: waiting ? Date.now() : 0,
         turns,
@@ -313,23 +337,21 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
   const handler = {
     threads,
 
-    async join(hub, channel, client) {
+    // Joining tells nothing and reads nothing: the visitor sends its key in
+    // `resume`, and an operator `claim`s.
+    join(hub) {
       hubApi = hub
-      const code = channel.slice('assist:'.length)
-      if (code === 'new') return
-      // Joining tells nothing: the visitor sends its key in `resume`, and an
-      // operator `claim`s.
-      await found(hub, client, channel, code)
     },
 
     leave(hub, channel, client) {
       const code = channel.slice('assist:'.length)
       if (code === 'new') {
+        following.leave(client, channel)
         for (const set of watchers.values()) set.delete(client.id)
         for (const t of threads.values()) {
           // A console that stops following has signed out, or its session is
           // over: the threads it claimed go back, from before a reload as well.
-          if (t.operator === client.id) giveBack(hub, t)
+          if (t.operator === client.id) giveBack(hub, t, { asked: true })
           // A visitor that left before its code came never joins the thread.
           const joined = hub.members(channel.replace('new', t.code)).some((m) => m.id === client.id)
           if (t.visitor === client.id && !joined) t.visitor = null
@@ -340,7 +362,7 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
       const t = threads.get(code)
       if (!t) return
       if (t.visitor === client.id) t.visitor = null
-      if (t.operator === client.id) giveBack(hub, t)
+      if (t.operator === client.id) giveBack(hub, t, { asked: true })
       // The one left last goes last.
       if (threads.delete(code)) threads.set(code, t)
       prune()
@@ -349,6 +371,9 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
     async message(hub, channel, client, type, payload = {}) {
       hubApi = hub
       const code = channel.slice('assist:'.length)
+      // A console leaves `assist:new` when it signs out, and what it asked for
+      // before that is over, even when Drupal answers later.
+      const signedIn = following.start(client, 'assist:new')
 
       if (code === 'new') {
         // A visitor's panel opens a conversation.
@@ -356,6 +381,9 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
           const since = Date.now() - 60000
           const recent = (opens.get(client) || []).filter((at) => at > since)
           if (recent.length >= OPENS_PER_MINUTE) return fail(hub, client, channel, 'That is a lot of conversations. Try again in a minute.')
+          opened = opened.filter((at) => at > since)
+          if (opened.length >= ALL_OPENS_PER_MINUTE) return fail(hub, client, channel, 'The concierge is busy. Try again in a minute.')
+          opened.push(Date.now())
           opens.set(client, [...recent, Date.now()])
           const session = isCode(String(payload.session || '')) ? payload.session : ''
           const next = roomCode(codes, rand)
@@ -386,6 +414,7 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
         if (type === 'list') {
           const session = String(payload.session || '')
           const account = await accountOf(drupalUrl, payload.token)
+          if (!signedIn()) return
           if (!account || !account.roles.includes('operator') || !isCode(session) || !registry.get(session)) {
             return fail(hub, client, channel, 'Only an operator on the session can follow its threads.')
           }
@@ -397,15 +426,30 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
         return
       }
 
+      // Who it is comes first. Only then is a thread the hub let go of read
+      // from Drupal, and for anybody else it is not there.
+      let account
+      if (type === 'resume' && !holdsKey(code, payload.key)) {
+        return fail(hub, client, channel, 'That conversation is not yours, or has ended.')
+      }
+      if (type === 'claim') {
+        account = await accountOf(drupalUrl, payload.token)
+        if (!signedIn()) return
+        if (!account || !account.roles.includes('operator')) return fail(hub, client, channel, 'Only an operator can claim a thread.')
+      }
+      const known = threads.has(code) || recovering.has(code)
+      if (!known && type !== 'resume' && type !== 'claim') return fail(hub, client, channel, 'This is not your conversation.')
       const t = await found(hub, client, channel, code)
       if (!t) return
       // An operator answers for a session, so its end takes the thread back.
       if (t.operator && !registry.get(t.session)) giveBack(hub, t)
+      const joined = hub.members(channel).some((m) => m.id === client.id)
 
       // The key's holder is the visitor: back after a reload, even while an
       // operator has the thread.
       if (type === 'resume') {
-        if (!holdsKey(code, payload.key)) return fail(hub, client, channel, 'That conversation is not yours, or has ended.')
+        // It can have left while Drupal was asked.
+        if (!joined) return
         if (t.operator !== client.id) t.visitor = client.id
         return hub.send(client, 'thread', channel, threadPayload(t))
       }
@@ -414,13 +458,13 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
       const isVisitor = !isOperator && t.visitor === client.id
 
       if (type === 'claim') {
-        const account = await accountOf(drupalUrl, payload.token)
-        if (!account || !account.roles.includes('operator')) return fail(hub, client, channel, 'Only an operator can claim a thread.')
+        if (!signedIn()) return
         if (!t.session || !registry.get(t.session)) return fail(hub, client, channel, 'Only an operator on the session can claim its threads.')
-        // It can have signed out while Drupal was asked who it is.
         if (!(watchers.get(t.session) || new Set()).has(client.id)) return fail(hub, client, channel, 'Follow the session first.')
-        if (!hub.members(channel).some((m) => m.id === client.id)) return fail(hub, client, channel, 'Join the thread first.')
+        if (!joined) return fail(hub, client, channel, 'Join the thread first.')
         if (t.operator && t.operator !== client.id) return fail(hub, client, channel, `${t.operatorName} has this thread.`)
+        // The shopper can have gone back to the concierge meanwhile.
+        if (!t.asked) return fail(hub, client, channel, 'The shopper is with the concierge, and has not asked for a person.')
         t.operator = client.id
         t.operatorName = account.name
         t.state = 'with_operator'
@@ -470,6 +514,7 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
           t.session = session
         }
         t.state = 'waiting'
+        t.asked = true
         t.waitingSince = Date.now()
         tell(hub, t, 'state', { code, state: t.state })
         tellWatchers(hub, t.session, 'assist:waiting', summary(t))
@@ -478,6 +523,7 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
 
       if (type === 'cancel' && isVisitor && t.state === 'waiting') {
         t.state = 'concierge'
+        t.asked = false
         t.waitingSince = 0
         tell(hub, t, 'state', { code, state: t.state })
         tellWatchers(hub, t.session, 'assist:thread', summary(t))

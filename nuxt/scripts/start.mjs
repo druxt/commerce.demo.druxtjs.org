@@ -283,15 +283,19 @@ export const main = async (argv, parts = {}) => {
     ...parts,
   }
   const asked = plan(argv, use.env)
-  const drupal = await backendBeside(use.env, asked.port, use.spare)
-  const api = `${drupal.url}/jsonapi`
+  const named = backend(use.env)
   // Starting a second demo would fail on the mock's port, with advice about
   // naming another port that does not apply, while the first one still serves.
   const site = address(asked)
-  if (drupal.mock && asked.front && (await use.running({ url: api, site, name: PRESET }))) {
+  // A mock that gave way to the site has a port this run does not know, so
+  // the site alone answers for the demo.
+  const url = named.port === asked.port && !use.env.DRUXT_MOCK_PORT ? site : `${named.url}/jsonapi`
+  if (named.mock && asked.front && (await use.running({ url, site, name: PRESET }))) {
     use.log(`The demo is already running: open ${site}`)
     return
   }
+  const drupal = await backendBeside(use.env, asked.port, use.spare)
+  const api = `${drupal.url}/jsonapi`
   // The site's port opens before the mock's, so a preview that shows the first
   // port to open shows the loading page, not the mock's "not found".
   // Nuxt listens behind the page, on the next port that is free. When the
