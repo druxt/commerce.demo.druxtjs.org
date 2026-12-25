@@ -18,7 +18,7 @@ export default ({ app, store }, inject) => {
   // The type and id of every resource the preview put in the Druxt store.
   const seeded = []
 
-  // How many times a preview has been left, so a late answer can tell.
+  // How many visits have ended, so a late answer can tell.
   let left = 0
 
   if (!store.hasModule('druxtNodePreview')) {
@@ -38,19 +38,22 @@ export default ({ app, store }, inject) => {
     }, { preserveState: !!(store.state || {}).druxtNodePreview })
   }
 
+  // Ends the visit: a late answer is dropped, and Druxt fetches the saved
+  // resources again.
+  const leave = () => {
+    left++
+    if (!seeded.length) return
+    for (const { type, id } of seeded.splice(0)) {
+      store.commit('druxt/flushResource', { type, id })
+    }
+    store.commit('druxtNodePreview/stop')
+  }
+
   // Before the next route loads, so none of its components read a seeded
   // resource. Druxt then fetches the saved one.
   if (app.router) {
     app.router.beforeEach((to, from, next) => {
-      if (from.name === 'druxt-node-preview' && to.name !== 'druxt-node-preview') {
-        left++
-        if (seeded.length) {
-          for (const { type, id } of seeded.splice(0)) {
-            store.commit('druxt/flushResource', { type, id })
-          }
-          store.commit('druxtNodePreview/stop')
-        }
-      }
+      if (from.name === 'druxt-node-preview' && to.name !== 'druxt-node-preview') leave()
       next()
     })
   }
@@ -116,11 +119,12 @@ export default ({ app, store }, inject) => {
 
   const plugin = {
     /**
-     * Starts a visit to the preview page.
+     * Starts a visit to the preview page, and ends the one before it.
      *
      * @returns {Function} Whether the editor is still on it.
      */
     visit: () => {
+      leave()
       const started = left
       return () => left === started
     },

@@ -34,7 +34,7 @@ const start = ({ baseUrl = 'https://drupal.example', hash = '' } = {}) => {
       axios: {
         get: (url) => {
           asked.push(url)
-          return new Promise((resolve) => (answer = () => resolve({ data: DOC })))
+          return new Promise((resolve) => (answer = (data = DOC) => resolve({ data })))
         },
       },
     },
@@ -48,7 +48,7 @@ const start = ({ baseUrl = 'https://drupal.example', hash = '' } = {}) => {
   let preview
   plugin({ app, store }, (name, value) => (preview = value))
   const go = (from, to) => guard({ name: to }, { name: from }, () => {})
-  return { preview, asked, commits, go, answer: () => answer() }
+  return { preview, asked, commits, go, answer: (data) => answer(data), answerer: () => answer }
 }
 
 test('a preview is read from this site and from its Drupal', () => {
@@ -84,7 +84,13 @@ test('a preview address on any other host is never requested', async () => {
 })
 
 const open = async (tab) => {
-  const vm = { $druxtNodePreview: tab.preview, document: null, entity: null, error: null }
+  const vm = {
+    $druxtNodePreview: tab.preview,
+    document: null,
+    entity: null,
+    error: null,
+    ...page.methods,
+  }
   const mounted = page.mounted.call(vm)
   return { vm, mounted }
 }
@@ -112,4 +118,42 @@ test('a preview answered after the editor has left is dropped', async () => {
   await mounted
   assert.equal(vm.document, null)
   assert.deepEqual(tab.commits, [])
+})
+
+test('another fragment in the same tab loads its own preview, and the first is dropped', async () => {
+  const other = { data: { type: 'node--article', id: 'n2' } }
+  const tab = start({ hash: '#/jsonapi/node/article/n1/preview' })
+  const { vm, mounted } = await open(tab)
+  const late = tab.answerer()
+  const change = (hash) => {
+    globalThis.window.location.hash = hash
+    return page.watch['$route.hash'].call(vm)
+  }
+  const second = change('#/jsonapi/node/article/n2/preview')
+  late()
+  await mounted
+  assert.equal(vm.document, null)
+  assert.deepEqual(tab.commits, [])
+  tab.answer(other)
+  await second
+  assert.equal(vm.entity.id, 'n2')
+  // What the second one seeded goes before the third is read.
+  tab.commits.length = 0
+  change('#/jsonapi/node/article/n1/preview')
+  assert.equal(vm.document, null)
+  assert.deepEqual(tab.commits, [
+    ['druxt/flushResource', { type: 'node--article', id: 'n2' }],
+    ['druxtNodePreview/stop', undefined],
+  ])
+})
+
+test('a fragment that cannot be read shows an error', async () => {
+  const tab = start({ hash: '#%' })
+  const { vm, mounted } = await open(tab)
+  await mounted
+  assert.ok(vm.error)
+  assert.deepEqual(tab.asked, [])
+  const none = await open(start())
+  await none.mounted
+  assert.match(none.vm.error, /No preview endpoint/)
 })

@@ -70,6 +70,7 @@ export default {
   head: () => ({ title: 'Blog' }),
 
   async fetch() {
+    this.reading = this.results
     const ids = (this.results || []).map((r) => r.id).filter(Boolean)
     if (!ids.length) return
     const doc = await this.$store.dispatch('druxt/getCollection', {
@@ -101,8 +102,11 @@ export default {
   },
 
   watch: {
-    results() {
-      this.$fetch()
+    // Nuxt answers a fetch asked for during another with that one, which reads
+    // the posts from before, so the new ones are asked for once it is done.
+    async results(results) {
+      await this.$fetch()
+      if (this.reading !== results && this.results === results) await this.$fetch()
     },
   },
 }

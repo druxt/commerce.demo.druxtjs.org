@@ -62,23 +62,43 @@ export default {
     },
   },
 
-  async mounted() {
-    const endpoint = this.$druxtNodePreview.endpoint()
-    if (!endpoint) {
-      this.error = 'No preview endpoint was provided in the URL fragment.'
-      return
-    }
-    const here = this.$druxtNodePreview.visit()
-    try {
-      const document = await this.$druxtNodePreview.fetch(endpoint)
-      // Seeded now, the unsaved data would show on the page the editor went to.
-      if (!here()) return
-      this.entity = this.$druxtNodePreview.seed(document)
-      this.document = document
-    }
-    catch (error) {
-      this.error = error.message
-    }
+  watch: {
+    // Another endpoint in the same tab. Nuxt keeps this page for it.
+    '$route.hash'() {
+      return this.load()
+    },
+  },
+
+  mounted() {
+    return this.load()
+  },
+
+  methods: {
+    /**
+     * Shows the preview the URL fragment names.
+     */
+    async load() {
+      // The one shown before goes first, so nothing reads what it seeded.
+      this.document = null
+      this.entity = null
+      this.error = null
+      const here = this.$druxtNodePreview.visit()
+      try {
+        const endpoint = this.$druxtNodePreview.endpoint()
+        if (!endpoint) {
+          this.error = 'No preview endpoint was provided in the URL fragment.'
+          return
+        }
+        const document = await this.$druxtNodePreview.fetch(endpoint)
+        // Seeded now, the unsaved data would show on the page the editor went to.
+        if (!here()) return
+        this.entity = this.$druxtNodePreview.seed(document)
+        this.document = document
+      }
+      catch (error) {
+        if (here()) this.error = error.message
+      }
+    },
   },
 }
 </script>
