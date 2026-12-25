@@ -196,10 +196,11 @@ export default (context, inject) => {
   // and remembers what is new, so a card can say so.
   $sockets.on('products', async (m) => {
     if (m.channel !== 'catalogue:live') return
-    const before = new Set(store.state.catalogue.items.map((i) => i.id))
+    const { items, read } = store.state.catalogue
+    const before = new Set(items.map((i) => i.id))
     await store.dispatch('catalogue/reload')
     // With no catalogue read before, there is nothing to tell a new one from.
-    if (!before.size) return
+    if (!read) return
     const arrived = { ...catalogue.arrived }
     for (const item of store.state.catalogue.items) if (!before.has(item.id)) arrived[item.id] = Date.now()
     catalogue.arrived = arrived

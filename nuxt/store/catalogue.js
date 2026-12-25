@@ -61,6 +61,9 @@ export const toItem = (product, find, rootOf) => {
 export const state = () => ({
   items: [],
   loaded: false,
+  // Whether it was ever read, which a reload does not undo. An empty
+  // catalogue that was read counts.
+  read: false,
 })
 
 export const getters = {
@@ -73,6 +76,7 @@ export const mutations = {
   setItems(state, items) {
     state.items = items
     state.loaded = true
+    state.read = true
   },
   unload(state) {
     state.loaded = false
