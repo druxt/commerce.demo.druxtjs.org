@@ -227,3 +227,49 @@ test('a purge of many orders and shipments reads every one of them', async () =>
   assert.equal(read.filter((p) => p.includes('/orders/')).length, 25)
   assert.equal(read.filter((p) => p.includes('/shipments/')).length, 25)
 })
+
+const orderBody = (state, shipment) => ({
+  data: {
+    id: UUID,
+    attributes: { order_number: '9', state },
+    relationships: { shipments: { data: shipment ? [{ id: 's1' }] : [] } },
+  },
+  included: shipment ? [{ id: 's1', attributes: { state: shipment } }] : [],
+})
+
+test('a claim says no shipment only when Drupal answered, and leaves it out otherwise', async () => {
+  let answer = async () => orderBody('fulfillment')
+  const { hub, order } = setup((path) => answer(path))
+  const v = client('v')
+  await hub.enter(order, `order:${UUID}`, v)
+  await order.message(hub, `order:${UUID}`, v, 'claim', { token: 'cart-1' })
+  assert.equal(hub.sent.pop().payload.shipment, null)
+  answer = async () => {
+    throw new Error('down')
+  }
+  await order.message(hub, `order:${UUID}`, v, 'claim', { token: 'cart-1' })
+  const { payload } = hub.sent.pop()
+  assert.equal(payload.state, 'fulfillment')
+  assert.ok(!('shipment' in payload))
+})
+
+test('a change told while a claim is read is not followed by the older state', async () => {
+  let finish
+  const { hub, order, onTags } = setup((path) =>
+    path.includes('filter')
+      ? Promise.resolve({
+          ...orderBody('completed', 'shipped'),
+          data: [orderBody('completed', 'shipped').data],
+        })
+      : new Promise((resolve) => (finish = resolve))
+  )
+  const v = client('v')
+  await hub.enter(order, `order:${UUID}`, v)
+  const claim = order.message(hub, `order:${UUID}`, v, 'claim', { token: 'cart-1' })
+  while (!finish) await new Promise((resolve) => setImmediate(resolve))
+  await onTags(['commerce_order:9'])
+  finish(orderBody('fulfillment'))
+  await claim
+  const states = hub.sent.filter((m) => m.type === 'order:state').map((m) => m.payload.state)
+  assert.deepEqual(states, ['completed'])
+})

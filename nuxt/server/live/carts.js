@@ -4,6 +4,11 @@
  * privately, to whoever the code admits. Members hear each other's changes
  * and the checkout that closes the room, checked against the room's own
  * token. The token is never broadcast and never in a URL.
+ *
+ * Drupal has no smaller grant than the token, and the hub cannot take one
+ * back. A guest who kept a copy can still use this one cart, and read the
+ * order it becomes. Nothing later: the browsers in the room drop the token
+ * when its order is placed (`retireToken` in `nuxt/store/cart.js`).
  */
 const { roomCode, isCode } = require('./code')
 const { UUID } = require('./drupal')
@@ -88,7 +93,7 @@ const cartHandler = ({ orderForToken, drupalUrl, rand, log = () => {}, setTimer 
         if (rooms.get(code) !== room) return
         end(code)
         log(`cart room ${code} closed by order ${order.number}`)
-        return hub.broadcast(channel, 'closed', { number: order.number, ...who })
+        return hub.broadcast(channel, 'closed', { uuid: order.id, number: order.number, ...who })
       }
     },
   }

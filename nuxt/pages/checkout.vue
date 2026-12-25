@@ -336,7 +336,7 @@ export default {
           this.step = 3
           return
         }
-        await this.$store.dispatch('cart/load')
+        await this.$store.dispatch('cart/placed', this.orderIdPlaced)
       }
       // Paid and placed, so the cart is empty. A failed read of the order
       // leaves its details out and keeps the confirmation.

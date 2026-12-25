@@ -25,8 +25,12 @@ final class StockItemList extends FieldItemList {
         $manager = \Drupal::service('commerce_stock.service_manager');
         $service = $manager->getService($variation);
         $context = $manager->getContext($variation);
-        $locations = $service->getConfiguration()->getAvailabilityLocations($context, $variation);
-        $level = (int) $service->getStockChecker()->getTotalStockLevel($variation, $locations);
+        $checker = $service->getStockChecker();
+        // Always in stock has no level: NULL, which never reads as sold out.
+        if (!$checker->getIsAlwaysInStock($variation)) {
+          $locations = $service->getConfiguration()->getAvailabilityLocations($context, $variation);
+          $level = (int) $checker->getTotalStockLevel($variation, $locations);
+        }
       }
       catch (\Throwable $e) {
         $level = NULL;

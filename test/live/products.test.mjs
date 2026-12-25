@@ -242,3 +242,47 @@ test('a failed stock read keeps the last levels and tries again', async () => {
   assert.equal(stock().levels.get('v1'), 0)
   assert.equal(timers.length, 1)
 })
+
+test('an older read that answers late does not undo a newer one', async () => {
+  const waiting = []
+  const drupal = {
+    get: (path) =>
+      path.includes('/orders/')
+        ? new Promise((resolve) => waiting.push(resolve))
+        : Promise.resolve({ data: [] }),
+  }
+  const { refresh, counts } = productHandler({ drupal })
+  const older = refresh()
+  const newer = refresh()
+  waiting[1](carts([['v1'], ['v1']]))
+  await newer
+  waiting[0](carts([['v1']]))
+  await older
+  assert.equal(counts().get(P1), 2)
+})
+
+test('a SKU that is gone is sent as null to its product and to the catalogue', async () => {
+  let stock = stockBody([
+    ['v1', 2, P1],
+    ['v1b', 3, P1],
+  ])
+  const drupal = {
+    get: async (path) =>
+      path.includes('/orders/') ? { data: [] } : path.includes('/physical?') ? stock : { data: [] },
+  }
+  const { handler, catalogue, refresh } = productHandler({ drupal })
+  await refresh()
+  const hub = fakeHub()
+  await hub.enter(handler, `product:${P1}`, client('a'))
+  await hub.enter(catalogue, 'catalogue:live', client('b'))
+  hub.sent.length = 0
+  stock = stockBody([['v1', 2, P1]])
+  await refresh()
+  const heard = Object.fromEntries(
+    hub.sent.filter((m) => m.type === 'stock').map((m) => [m.channel, m.payload.levels])
+  )
+  assert.deepEqual(heard, {
+    [`product:${P1}`]: { v1: 2, v1b: null },
+    'catalogue:live': { v1b: null },
+  })
+})

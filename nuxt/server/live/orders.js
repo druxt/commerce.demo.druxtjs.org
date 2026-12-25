@@ -45,6 +45,9 @@ const stateOf = (found, body = {}) => {
 const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, log = () => {} } = {}) => {
   // Order rooms: uuid to the client ids that proved the cart token.
   const owners = new Map()
+  // How often each open room was told a state, so a claim that was still
+  // reading Drupal can see that a newer state went out before it.
+  const told = new Map()
   let hubApi = null
 
   const fail = (hub, client, channel, message) =>
@@ -98,7 +101,10 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
       const set = owners.get(uuid)
       if (set) {
         set.delete(client.id)
-        if (!set.size) owners.delete(uuid)
+        if (!set.size) {
+          owners.delete(uuid)
+          told.delete(uuid)
+        }
       }
     },
 
@@ -111,15 +117,21 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
       if (!found) return fail(hub, client, channel, 'That order is not yours to follow.')
       if (!owners.has(uuid)) owners.set(uuid, new Set())
       owners.get(uuid).add(client.id)
-      // The shipment's state comes from the hub's own read of the order.
-      let shipped = {}
+      // Read again as the hub, now that this client hears every change: the
+      // read has the shipment, and a state no older than the claim's.
+      const before = told.get(uuid)
+      let current = null
       try {
         const body = await drupal.get(ORDER_BY_UUID(uuid))
-        if (body.data) shipped = stateOf(body.data, body)
+        if (body.data) current = stateOf(body.data, body)
       } catch (error) {
         log(`order ${uuid}: shipments not read: ${error.message}`)
       }
-      hub.send(client, 'order:state', channel, { uuid, number: found.number, state: found.state, shipment: shipped.shipment || null })
+      if (told.get(uuid) !== before) return
+      const state = { uuid, number: found.number, state: (current && current.state) || found.state }
+      // A failed read leaves the shipment out. Null says there is none.
+      if (current) state.shipment = current.shipment
+      hub.send(client, 'order:state', channel, state)
     },
   }
 
@@ -131,6 +143,7 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
    */
   const tell = (found, body) => {
     const payload = stateOf(found, body)
+    if (owners.has(found.id)) told.set(found.id, (told.get(found.id) || 0) + 1)
     tellRoom(hubApi, found.id, 'order:state', payload)
     const code = (found.attributes || {}).field_demo_session || registry.sessionOf(found.id)
     if (code) {

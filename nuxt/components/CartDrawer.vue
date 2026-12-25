@@ -130,6 +130,20 @@ export default {
     },
     onKey(event) {
       if (event.key === 'Escape') this.close()
+      if (event.key === 'Tab') this.wrap(event)
+    },
+    // Tab from the last control goes to the first, and Shift+Tab the other way.
+    wrap(event) {
+      const panel = this.$refs.panel
+      if (!panel) return
+      const controls = [...panel.querySelectorAll('button:not([disabled]), input, a[href]')].filter((el) => el.offsetParent !== null)
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      const at = document.activeElement
+      if (event.shiftKey ? at === first || at === panel : at === last) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+      }
     },
     // Keep focus inside the dialog while it is open.
     trap(event) {

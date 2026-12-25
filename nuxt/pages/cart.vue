@@ -10,7 +10,7 @@
     <div v-if="$fetchState.pending" class="label-mono">Loading your cart…</div>
 
     <div v-else-if="isEmpty" class="card p-10 flex flex-col items-center gap-4 text-center">
-      <ShopTogether v-if="room.closed" />
+      <ShopTogether v-if="room.code" banners-only class="w-full" />
       <p class="text-lg text-ink-2">Your cart is empty.</p>
       <NuxtLink to="/catalogue" class="btn-primary">Browse the catalogue</NuxtLink>
       <ShopTogether v-if="!room.closed" join-only class="w-full max-w-90 mt-2" />

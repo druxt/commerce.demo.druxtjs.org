@@ -53,7 +53,7 @@
       <DruxtDemoNote
         match="/jsonapi/checkout/"
         file="nuxt/pages/order/_id.vue"
-        body="Drupal's own order, read through commerce_api's checkout resource. It stays readable by the browser that placed it, and only that browser. The page also follows the order on the live socket, proven by the same cart token, so a state change in Drupal shows here without a reload."
+        body="Drupal's own order, read through commerce_api's checkout resource. It stays readable with the cart token it was placed with, which this browser keeps. The page also follows the order on the live socket, proven by the same cart token, so a state change in Drupal shows here without a reload."
       />
       <DruxtDemoDrawer :path="`/jsonapi/checkout/${$route.params.id}`" class="mt-4" />
     </template>

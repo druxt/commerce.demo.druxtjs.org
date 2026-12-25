@@ -73,6 +73,9 @@ const productHandler = ({ drupal, log = () => {}, debounceMs = 400, retryMs = 50
   let stock = { levels: new Map(), productOf: new Map() }
   let hubApi = null
   let timer = null
+  // Reads can overlap, and an older one must not undo a newer one's numbers.
+  let started = 0
+  let committed = 0
 
   const tellLooking = (hub, channel) =>
     hub.broadcast(channel, 'looking', { count: hub.members(channel).length })
@@ -90,6 +93,7 @@ const productHandler = ({ drupal, log = () => {}, debounceMs = 400, retryMs = 50
   /** Read the carts and the stock again and tell every room whose numbers moved. */
   const refresh = async () => {
     if (!drupal) return
+    const read = ++started
     let cartsBody
     let stockBodies
     let stockFailed = null
@@ -106,6 +110,8 @@ const productHandler = ({ drupal, log = () => {}, debounceMs = 400, retryMs = 50
     } catch (error) {
       return log(`carts: not read: ${error.message}`)
     }
+    if (read < committed) return
+    committed = read
     // A failed stock read is not an empty catalogue: the last levels stand,
     // so a sold-out card stays sold out, and the read is tried again.
     if (stockFailed) {
@@ -121,6 +127,7 @@ const productHandler = ({ drupal, log = () => {}, debounceMs = 400, retryMs = 50
     const nextStock = stockFailed ? stock : readStock(stockBodies)
     const movedCarts = new Set([...counts.keys(), ...nextCounts.keys()].filter((id) => (counts.get(id) || 0) !== (nextCounts.get(id) || 0)))
     const movedSkus = [...new Set([...stock.levels.keys(), ...nextStock.levels.keys()])].filter((sku) => stock.levels.get(sku) !== nextStock.levels.get(sku))
+    const lastStock = stock
     counts = nextCounts
     stock = nextStock
     if (!hubApi) return
@@ -128,14 +135,17 @@ const productHandler = ({ drupal, log = () => {}, debounceMs = 400, retryMs = 50
       const channel = `product:${id}`
       if (hubApi.members(channel).length) hubApi.broadcast(channel, 'carts', { count: nextCounts.get(id) || 0 })
     }
-    const movedProducts = new Set(movedSkus.map((sku) => stock.productOf.get(sku)).filter(Boolean))
+    // A SKU that is gone is sent as null, or a page would keep its last level.
+    const movedProducts = new Set(movedSkus.flatMap((sku) => [lastStock.productOf.get(sku), stock.productOf.get(sku)]).filter(Boolean))
     for (const id of movedProducts) {
       const channel = `product:${id}`
-      if (hubApi.members(channel).length) hubApi.broadcast(channel, 'stock', { levels: stockOf(id) })
+      if (!hubApi.members(channel).length) continue
+      const gone = movedSkus.filter((sku) => lastStock.productOf.get(sku) === id && !stock.productOf.has(sku))
+      hubApi.broadcast(channel, 'stock', { levels: { ...Object.fromEntries(gone.map((sku) => [sku, null])), ...stockOf(id) } })
     }
     if (hubApi.members('catalogue:live').length) {
       if (movedCarts.size) hubApi.broadcast('catalogue:live', 'carts', { counts: Object.fromEntries([...movedCarts].map((id) => [id, nextCounts.get(id) || 0])) })
-      if (movedSkus.length) hubApi.broadcast('catalogue:live', 'stock', { levels: Object.fromEntries(movedSkus.map((sku) => [sku, stock.levels.get(sku)])) })
+      if (movedSkus.length) hubApi.broadcast('catalogue:live', 'stock', { levels: Object.fromEntries(movedSkus.map((sku) => [sku, stock.levels.get(sku) ?? null])) })
     }
   }
 

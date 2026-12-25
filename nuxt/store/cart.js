@@ -10,8 +10,8 @@
 // They go through the Druxt client's axios instance, so the demo layer's
 // request log sees them like every other request.
 //
-// The cart belongs to a token this browser makes once and keeps, sent as
-// commerce_api's `Commerce-Cart-Token` header. A cookie would do for the cart
+// The cart belongs to a token this browser makes and keeps until the order is
+// placed, sent as commerce_api's `Commerce-Cart-Token` header. A cookie would do for the cart
 // alone, but the token is also what the browser shows the live hub to prove an
 // order is its own, and a cookie cannot be read for that.
 
@@ -25,18 +25,40 @@ const randomToken = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 const SHARED_KEY = 'commerceCartShared'
+const LENT_KEY = 'commerceCartLent'
+const ORDERS_KEY = 'commerceOrderTokens'
+const ORDERS_KEPT = 20
+
+const readJson = (key) => {
+  try {
+    return JSON.parse(window.localStorage.getItem(key)) || null
+  } catch (e) {
+    return null
+  }
+}
+const writeJson = (key, value) => {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value))
+  } catch (e) {
+    // No storage: nothing outlives the page.
+  }
+}
+
+// The shared token where the tab has no storage to keep it in.
+let held = ''
 
 /** A room's token, held by this tab while it shops with someone. */
 const sharedToken = () => {
   try {
-    return window.sessionStorage.getItem(SHARED_KEY) || ''
+    return window.sessionStorage.getItem(SHARED_KEY) || held
   } catch (e) {
-    return ''
+    return held
   }
 }
 
 /** Shop with someone: their cart's token is this tab's until it leaves. */
 export const adoptToken = (token) => {
+  held = token
   try {
     window.sessionStorage.setItem(SHARED_KEY, token)
   } catch (e) {
@@ -45,6 +67,7 @@ export const adoptToken = (token) => {
 }
 
 export const dropToken = () => {
+  held = ''
   try {
     window.sessionStorage.removeItem(SHARED_KEY)
   } catch (e) {
@@ -70,9 +93,41 @@ export const cartToken = () => {
   }
 }
 
+/** The token that proves an order: the one it was placed with, or the cart's. */
+export const orderToken = (id) => {
+  if (typeof window === 'undefined') return ''
+  return (readJson(ORDERS_KEY) || {})[id] || cartToken()
+}
+
+/** The cart is open to a room. Kept until its order is placed, by anyone. */
+export const lendCart = (order) => {
+  const token = cartToken()
+  if (order && token) writeJson(LENT_KEY, { order, token })
+}
+
+/**
+ * An order is placed, so its token is done with: the next cart gets a new one,
+ * and a copy a guest kept opens nothing later. The old one is kept beside the
+ * order, which it still reads.
+ */
+export const retireToken = (order) => {
+  const token = orderToken(order)
+  if (!order || !token) return
+  const { [order]: _, ...others } = readJson(ORDERS_KEY) || {}
+  writeJson(ORDERS_KEY, Object.fromEntries([...Object.entries(others), [order, token]].slice(-ORDERS_KEPT)))
+  dropToken()
+  try {
+    if (window.localStorage.getItem(TOKEN_KEY) === token) window.localStorage.removeItem(TOKEN_KEY)
+    if ((readJson(LENT_KEY) || {}).order === order) window.localStorage.removeItem(LENT_KEY)
+  } catch (e) {
+    // No storage: the cookie carried the cart.
+  }
+}
+
 // Every response is JSON:API, and its errors are a documented shape. Reading
 // them here means callers get a usable message rather than "request failed".
 const request = async (axios, url, options = {}) => {
+  const token = options.token || cartToken()
   const res = await axios.request({
     url,
     method: options.method || 'GET',
@@ -80,7 +135,7 @@ const request = async (axios, url, options = {}) => {
     headers: {
       Accept: JSON_API,
       'Content-Type': JSON_API,
-      ...(cartToken() ? { 'Commerce-Cart-Token': cartToken() } : {}),
+      ...(token ? { 'Commerce-Cart-Token': token } : {}),
       ...(options.headers || {}),
     },
     withCredentials: true,
@@ -163,16 +218,22 @@ export const actions = {
     }
   },
 
-  // `title` is for whoever watches the store (the live layer names what was
-  // added); Drupal is told the variation.
-  async add({ commit, dispatch }, { type, id, quantity = 1 }) {
+  // Drupal took a change to the cart: `{ verb, title }`. It does nothing here.
+  // The live layer watches for it and tells the room.
+  changed() {},
+
+  // `title` names what was added where Drupal's answer does not.
+  async add({ commit, dispatch }, { type, id, quantity = 1, title }) {
     commit('setBusy', true)
     commit('setError', undefined)
     try {
-      await request(this.$druxt.axios, `${API}/cart/add`, {
+      const body = await request(this.$druxt.axios, `${API}/cart/add`, {
         method: 'POST',
         body: JSON.stringify({ data: [{ type, id, meta: { quantity } }] }),
       })
+      // The line's own title, which is how the cart lists it.
+      const line = ((body.data || [])[0] || {}).attributes || {}
+      dispatch('changed', { verb: 'added', title: line.title || title || 'an item' })
       await dispatch('load')
       // The cart shows itself with the new line.
       // open: the drawer would cover it, and the button there says Added.
@@ -186,11 +247,13 @@ export const actions = {
 
   async remove({ state, commit, dispatch }, line) {
     commit('setBusy', true)
+    commit('setError', undefined)
     try {
       await request(this.$druxt.axios, `${API}/carts/${state.order.id}/items`, {
         method: 'DELETE',
         body: JSON.stringify({ data: [{ type: line.type, id: line.id }] }),
       })
+      dispatch('changed', { verb: 'removed', title: line.title || '' })
       await dispatch('load')
     } catch (error) {
       commit('setError', error.message)
@@ -210,18 +273,38 @@ export const actions = {
   },
 
   async pay({ state, dispatch }) {
-    const body = await request(this.$druxt.axios, `${API}/checkout/${state.order.id}/payment`, {
+    const { id } = state.order
+    const body = await request(this.$druxt.axios, `${API}/checkout/${id}/payment`, {
       method: 'POST',
       body: JSON.stringify({ data: { type: 'payment--payment-default', attributes: { capture: true } } }),
     })
-    // The order is no longer a cart; the next read gives an empty one.
-    await dispatch('load')
+    await dispatch('placed', id)
     return body
   },
 
-  // A placed order, by id, readable by the browser that placed it.
+  // The order is no longer a cart, so its token is retired and the next read
+  // gives an empty one.
+  async placed({ dispatch }, id) {
+    retireToken(id)
+    await dispatch('load')
+  },
+
+  // A cart this browser opened to a room may have been bought while no page
+  // of it was open. Its token is retired before the next cart is filled.
+  async settle({ dispatch }) {
+    const { order: id } = readJson(LENT_KEY) || {}
+    if (!id) return
+    try {
+      const { data } = await dispatch('order', id)
+      if (data.attributes.state !== 'draft') await dispatch('placed', id)
+    } catch (e) {
+      // Not read, so not known. The next page asks again.
+    }
+  },
+
+  // A placed order, by id, readable with the token it was placed with.
   async order(context, id) {
-    return request(this.$druxt.axios, `${API}/checkout/${id}`)
+    return request(this.$druxt.axios, `${API}/checkout/${id}`, { token: orderToken(id) })
   },
 
   // The shipping rates Commerce offers this order, once it has an address.
@@ -238,11 +321,13 @@ export const actions = {
   async setQuantity({ state, commit, dispatch }, { line, quantity }) {
     if (quantity < 1) return dispatch('remove', line)
     commit('setBusy', true)
+    commit('setError', undefined)
     try {
       await request(this.$druxt.axios, `${API}/carts/${state.order.id}/items/${line.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ data: { type: line.type, id: line.id, attributes: { quantity } } }),
       })
+      dispatch('changed', { verb: 'changed', title: line.title || '' })
       await dispatch('load')
     } catch (error) {
       commit('setError', error.message)

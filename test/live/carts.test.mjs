@@ -95,7 +95,7 @@ test('changes name who did it and a placement closes the room', async () => {
   assert.ok(s.rooms.get(code))
   await s.handler.message(s.hub, `cart:${code}`, owner, 'placed', { uuid: UUID })
   const closed = s.hub.sent.find((m) => m.type === 'closed')
-  assert.deepEqual(closed.payload, { number: '21', by: 'o', byName: 'o' })
+  assert.deepEqual(closed.payload, { uuid: UUID, number: '21', by: 'o', byName: 'o' })
   assert.equal(s.rooms.get(code), undefined)
   await s.hub.enter(s.handler, `cart:${code}`, client('late'))
   assert.deepEqual(errorsTo(s.hub, 'late'), ['That room has ended.'])
