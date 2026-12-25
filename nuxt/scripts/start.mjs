@@ -44,6 +44,21 @@ export const backend = (env = process.env) => {
 }
 
 /**
+ * The backend beside a site: the mock's own port gives way to a site that has
+ * it, and one that was asked for stays.
+ *
+ * @param {Record<string, string | undefined>} env - The environment.
+ * @param {number} site - The site's port.
+ * @param {(from: number) => Promise<number|null>} find - Finds a free port.
+ * @returns {Promise<{ mock: boolean, url: string, port?: number }>} The backend.
+ */
+export const backendBeside = async (env, site, find) => {
+  const drupal = backend(env)
+  if (!drupal.mock || drupal.port !== site || env.DRUXT_MOCK_PORT) return drupal
+  return backend({ ...env, DRUXT_MOCK_PORT: String((await find(site + 1)) || '') })
+}
+
+/**
  * The mock's arguments.
  *
  * @param {number} port - The port to listen on.
@@ -268,7 +283,7 @@ export const main = async (argv, parts = {}) => {
     ...parts,
   }
   const asked = plan(argv, use.env)
-  const drupal = backend(use.env)
+  const drupal = await backendBeside(use.env, asked.port, use.spare)
   const api = `${drupal.url}/jsonapi`
   // Starting a second demo would fail on the mock's port, with advice about
   // naming another port that does not apply, while the first one still serves.

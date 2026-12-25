@@ -250,9 +250,12 @@ export default (context, inject) => {
   })
   $sockets.on('error', (m) => {
     if (thread.code && m.channel === threadChannel() && /ended/.test(m.payload.message)) {
-      forget()
-      thread.turns = []
-      thread.state = 'concierge'
+      live.resetConversation()
+      threadListeners.forEach((fn) => fn('ended', m.payload))
+    }
+    // Nobody can come: the shopper stays with the concierge.
+    if (thread.code && m.channel === threadChannel() && /No operator session/.test(m.payload.message)) {
+      threadListeners.forEach((fn) => fn('refused', m.payload))
     }
     // Drupal is away and the hub could not read the thread: ask again, and
     // keep the key for when it can.
@@ -367,9 +370,9 @@ export default (context, inject) => {
       $sockets.send('turn', threadChannel(), { author, text, picks, ...extra })
     },
 
-    /** Ask for a person; the session's consoles hear it. */
+    /** Ask for a person; the consoles of the session this tab is in hear it. */
     wait() {
-      if (thread.code) $sockets.send('wait', threadChannel(), {})
+      if (thread.code) $sockets.send('wait', threadChannel(), { session })
     },
 
     cancelWait() {

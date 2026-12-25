@@ -110,13 +110,54 @@ function parse(html) {
   return root.children
 }
 
+const EMPHASIS = {
+  strong: ['**', 'strong'],
+  b: ['**', 'strong'],
+  em: ['*', 'em'],
+  i: ['*', 'em'],
+}
+
 /**
- * Emphasis with its edge spaces outside the markers: `**Tip:**Use` cannot
- * close, so `<strong>Tip: </strong>Use` keeps its space as `**Tip:** Use`.
+ * Whether Markdown reads an emphasis marker between two characters as one.
+ * On the text's side it needs more than a space, and beside punctuation it
+ * also needs a space or punctuation on the other side.
+ *
+ * @param {string} outer - The character outside the marker, or nothing.
+ * @param {string} inner - The character inside it.
+ * @returns {boolean} Whether the marker works.
  */
-const emphasis = (inner, marker) => {
-  const [, before, text, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(inner)
-  return text ? `${before}${marker}${text}${marker}${after}` : inner
+const marks = (outer, inner) =>
+  outer !== '*' && inner !== '*' && (!/[\p{P}\p{S}]/u.test(inner) || !outer || /[\s\p{P}\p{S}]/u.test(outer))
+
+/**
+ * Inline pieces as one text. An emphasis keeps its edge spaces outside its
+ * markers. Where the characters around it stop a marker from working, as in
+ * `**Tip:**Use`, it is written as the HTML element, which Markdown allows.
+ *
+ * @param {Array<string|{tag: string, inner: string}>} pieces - Text, or an emphasis.
+ * @returns {string} The Markdown.
+ */
+const joined = (pieces) => {
+  const [first, last] = [(text) => [...text][0] || '', (text) => [...text].pop() || '']
+  let out = ''
+  pieces.forEach((piece, index) => {
+    if (typeof piece === 'string') {
+      out += piece
+      return
+    }
+    const [, before, text, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(piece.inner)
+    if (!text) {
+      out += piece.inner
+      return
+    }
+    const next = pieces.slice(index + 1).find((p) => (typeof p === 'string' ? p : p.inner))
+    // An emphasis right after this one starts with a marker of its own.
+    const follows = !next ? '' : typeof next === 'string' ? first(next) : /^\s/.test(next.inner) ? ' ' : '*'
+    const [marker, element] = EMPHASIS[piece.tag]
+    const works = marks(before ? ' ' : last(out), first(text)) && marks(after ? ' ' : follows, last(text))
+    out += before + (works ? marker + text + marker : `<${element}>${text}</${element}>`) + after
+  })
+  return out
 }
 
 /** Text as Markdown shows it, with the characters that mean something escaped. */
@@ -134,20 +175,27 @@ const textOf = (nodes) =>
     .map((node) => (typeof node === 'string' ? node.replace(/\s+/g, ' ') : textOf(node.children)))
     .join('')
 
+const INLINE_TAGS = new Set([...Object.keys(EMPHASIS), 'code', 'a', 'br'])
+
+/** Nodes with the elements that mean nothing here replaced by what is in them. */
+const unwrapped = (nodes) =>
+  nodes.flatMap((node) =>
+    typeof node === 'string' || INLINE_TAGS.has(node.tag) ? [node] : unwrapped(node.children)
+  )
+
 /** Nodes as inline Markdown, whitespace collapsed as a browser would. */
 function renderInline(nodes, options) {
-  return nodes
-    .map((node) => {
+  return joined(
+    unwrapped(nodes).map((node) => {
       if (typeof node === 'string') return escapeText(node.replace(/\s+/g, ' '))
       // Nothing in a code span is Markdown, a backslash included.
       const inner = node.tag === 'code' ? textOf(node.children) : renderInline(node.children, options)
       switch (node.tag) {
         case 'strong':
         case 'b':
-          return emphasis(inner, '**')
         case 'em':
         case 'i':
-          return emphasis(inner, '*')
+          return { tag: node.tag, inner }
         case 'code': {
           // A code span's fence outruns any backtick run inside it.
           const longest = Math.max(
@@ -165,13 +213,11 @@ function renderInline(nodes, options) {
                 absoluteUrl(node.href, options.origin)
               )})`
             : inner
-        case 'br':
-          return '\n'
         default:
-          return inner
+          return '\n'
       }
     })
-    .join('')
+  )
 }
 
 /** One block element as Markdown, trimmed. */

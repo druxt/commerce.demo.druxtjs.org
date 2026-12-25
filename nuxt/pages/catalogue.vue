@@ -61,9 +61,9 @@
         <div class="grid gap-[clamp(12px,1.4vw,18px)] grid-cols-[repeat(auto-fill,minmax(min(100%,160px),1fr))]">
           <ProductCard
             :id="p.id"
-            v-for="{ p, variation } in cards"
-            :key="p.id"
-            :title="p.title"
+            v-for="{ key, title, p, variation } in cards"
+            :key="key"
+            :title="title"
             :path="p.path"
             :price="variation ? variation.price : p.price"
             :image="p.image"
@@ -154,10 +154,14 @@ export default {
       return this.filter()
     },
 
-    // Each result with the variation its card shows and adds: the one the
-    // concierge picked, or the first.
+    // Each result with the variation its card shows and adds: the first, or a
+    // card for each one the concierge picked, named as the edition it is.
     cards: ({ results, picks }) =>
-      results.map((p) => ({ p, variation: p.variations.find((v) => picks.includes(v.sku)) || p.variations[0] })),
+      results.flatMap((p) => {
+        const picked = p.variations.filter((v) => picks.includes(v.sku))
+        if (picked.length > 1) return picked.map((v) => ({ key: v.id, title: v.title || p.title, p, variation: v }))
+        return [{ key: p.id, title: p.title, p, variation: picked[0] || p.variations[0] }]
+      }),
   },
 
   methods: {

@@ -277,3 +277,35 @@ test('a thread the hub cannot read keeps its key and is asked for again', async 
   t.mock.timers.tick(5000)
   assert.equal(sent.filter((m) => m.type === 'resume').length, 2)
 })
+
+test('a conversation that has ended is let go of, and the panel hears so', async () => {
+  const session = {}
+  const { live, left, hear } = start({ session })
+  const opened = live.openConversation('/')
+  hear('conversation', 'assist:new', { code: 'ABC234', key: 'k' })
+  await opened
+  hear('operator', 'assist:ABC234', { name: 'Sam' })
+  const heard = []
+  live.onThread((type) => heard.push(type))
+  hear('error', 'assist:ABC234', { message: 'That conversation has ended.' })
+  assert.deepEqual(heard, ['ended'])
+  assert.equal(live.thread.code, '')
+  assert.equal(live.thread.operatorName, '')
+  assert.ok(left.includes('assist:ABC234'))
+  assert.equal(Object.keys(session).filter((k) => /assist/i.test(k)).length, 0)
+})
+
+test('asking for a person nobody can send tells the panel', async () => {
+  const { live, sent, hear } = start()
+  const opened = live.openConversation('/')
+  hear('conversation', 'assist:new', { code: 'ABC234', key: 'k' })
+  await opened
+  const heard = []
+  live.onThread((type, payload) => heard.push([type, payload.message]))
+  live.wait()
+  assert.ok('session' in sent.at(-1).payload)
+  const message = 'No operator session is open for this visit.'
+  hear('error', 'assist:ABC234', { message })
+  assert.deepEqual(heard, [['refused', message]])
+  assert.equal(live.thread.code, 'ABC234')
+})

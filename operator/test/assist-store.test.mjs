@@ -66,7 +66,7 @@ test('a question that works clears the error of the one before', async () => {
 })
 
 // The console on a socket that only records.
-const console_ = ({ connected = true } = {}) => {
+const console_ = ({ connected = true, open = connected } = {}) => {
   const state = initial()
   const commit = (type, payload) => mutations[type](state, payload)
   const handlers = []
@@ -74,6 +74,7 @@ const console_ = ({ connected = true } = {}) => {
   const left = []
   const $sockets = {
     state: { connected },
+    open,
     on: (type, fn) => {
       const entry = { type, fn }
       handlers.push(entry)
@@ -81,7 +82,8 @@ const console_ = ({ connected = true } = {}) => {
     },
     join() {},
     leave: (channel) => left.push(channel),
-    send: (type, channel) => sent.push([type, channel]),
+    // As the socket does: a closing one drops what it is given.
+    send: (type, channel) => $sockets.open && !!sent.push([type, channel]),
   }
   const app = { $sockets, $auth: { strategy: { token: { get: () => 'Bearer t' } } } }
   const run = (action, payload) => actions[action].call(app, { commit, state }, payload)
@@ -113,15 +115,50 @@ test('signing out leaves the list and every claimed thread', async () => {
   await claim
   c.commit('select', 'AAAAAA')
   c.run('unfollow')
-  assert.deepEqual(c.left, ['assist:new', 'assist:AAAAAA'])
+  assert.deepEqual(c.left, ['assist:AAAAAA', 'assist:new'])
   assert.equal(c.state.selected, '')
   assert.deepEqual(c.state.threads, [])
+})
+
+test('signing out ends a claim nobody has answered yet, and its answer claims nothing', async () => {
+  const c = console_()
+  const claim = c.run('claim', 'AAAAAA')
+  c.run('unfollow')
+  assert.equal(await claim, false)
+  assert.deepEqual(c.left, ['assist:AAAAAA', 'assist:new'])
+  c.hear('operator', 'assist:AAAAAA')
+  c.left.length = 0
+  c.run('unfollow')
+  assert.deepEqual(c.left, ['assist:new'])
+  assert.equal(c.state.error, '')
+})
+
+test('signing out during a claim on a closing socket leaves its room when it is back', () => {
+  const c = console_({ connected: true, open: false })
+  c.run('claim', 'AAAAAA')
+  c.run('unfollow')
+  c.$sockets.open = true
+  c.hear('hello')
+  assert.deepEqual(c.sent, [
+    ['leave', 'assist:new'],
+    ['leave', 'assist:AAAAAA'],
+  ])
+})
+
+test('a turn a closing socket drops is not called sent', () => {
+  const c = console_({ connected: true, open: false })
+  assert.equal(c.run('say', { code: 'AAAAAA', text: 'Hi' }), false)
+  assert.match(c.state.error, /live connection is down/)
+  c.$sockets.open = true
+  assert.equal(c.run('say', { code: 'AAAAAA', text: 'Hi' }), true)
+  assert.equal(c.state.error, '')
 })
 
 test('signing out on a closed socket leaves the rooms when it is back', () => {
   const c = console_({ connected: false })
   c.run('unfollow')
   assert.deepEqual(c.sent, [])
+  c.$sockets.open = true
   c.hear('hello')
   assert.deepEqual(c.sent, [['leave', 'assist:new']])
   c.hear('hello')
@@ -134,7 +171,7 @@ test('a hand back on a closed socket keeps the thread', () => {
   c.run('handback', 'AAAAAA')
   assert.equal(c.state.selected, 'AAAAAA')
   assert.match(c.state.error, /live connection is down/)
-  c.$sockets.state.connected = true
+  c.$sockets.open = true
   c.run('handback', 'AAAAAA')
   assert.equal(c.state.selected, '')
   assert.deepEqual(c.sent, [['handback', 'assist:AAAAAA']])

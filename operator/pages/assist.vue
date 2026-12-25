@@ -170,21 +170,23 @@ export default {
         this.busy = false
       }
     },
-    send() {
+    async send() {
+      const code = this.selected
       const text = this.draft.trim()
       if (!text || !this.connected) return
-      this.$store.dispatch('assist/say', { code: this.selected, text })
-      this.draft = ''
+      if (await this.$store.dispatch('assist/say', { code, text })) this.drafts[code] = ''
     },
     ask() {
       this.$store.dispatch('assist/askConcierge', this.draft.trim())
     },
-    forward() {
+    async forward() {
       if (!this.connected) return
+      const code = this.selected
       const picks = this.picks.picks.filter((p) => p.on).map(({ sku, why }) => ({ sku, why }))
-      this.$store.dispatch('assist/say', { code: this.selected, text: this.draft.trim() || this.picks.note || 'A few picks for you.', picks })
+      const text = this.draft.trim() || this.picks.note || 'A few picks for you.'
+      if (!(await this.$store.dispatch('assist/say', { code, text, picks }))) return
       this.$store.commit('assist/picks', null)
-      this.draft = ''
+      this.$set(this.drafts, code, '')
     },
     handback() {
       this.$store.dispatch('assist/handback', this.selected)

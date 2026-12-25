@@ -3,6 +3,7 @@
  * against: one line per variation, from Drupal, as anyone may read it.
  * Cached for five minutes; a failed refetch keeps serving the last answer.
  */
+const fetch = require('../fetch')
 const JSON_API = 'application/vnd.api+json'
 const PATHS = [
   '/jsonapi/products/physical?include=variations,product_collections,product_brand&page[limit]=50',
@@ -39,7 +40,7 @@ const linesOf = (body = {}) => {
   return lines
 }
 
-const compactCatalogue = async (drupalUrl, { fetch: request = globalThis.fetch, timeoutMs = 10000 } = {}) => {
+const compactCatalogue = async (drupalUrl, { fetch: request = fetch, timeoutMs = 10000 } = {}) => {
   const lines = []
   for (const path of PATHS) {
     // JSON:API gives at most 50 products a page, so follow next to the last.
@@ -56,7 +57,7 @@ const compactCatalogue = async (drupalUrl, { fetch: request = globalThis.fetch, 
   return lines
 }
 
-const cachedCatalogue = (drupalUrl, { fetch: request = globalThis.fetch, ttlMs = 300000, now = Date.now, log = () => {} } = {}) => {
+const cachedCatalogue = (drupalUrl, { fetch: request = fetch, ttlMs = 300000, now = Date.now, log = () => {} } = {}) => {
   let last = { lines: [], at: 0 }
   let inflight = null
   return async () => {

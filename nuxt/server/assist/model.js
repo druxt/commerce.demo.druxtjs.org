@@ -3,6 +3,7 @@
  * catalogue in, strict JSON out, every SKU checked against the catalogue.
  * Anything the model gets wrong gives null, and the matcher answers.
  */
+const fetch = require('../fetch')
 const DEFAULT_MODEL = 'claude-haiku-5-5'
 const API = 'https://api.anthropic.com/v1/messages'
 const NOTE_WORDS = 18
@@ -64,7 +65,7 @@ const askModel = async ({
   catalogue,
   apiKey = process.env.ANTHROPIC_API_KEY,
   model = process.env.ASSIST_MODEL || DEFAULT_MODEL,
-  fetch: request = globalThis.fetch,
+  fetch: request = fetch,
   timeoutMs = 6000,
   log = () => {},
 }) => {

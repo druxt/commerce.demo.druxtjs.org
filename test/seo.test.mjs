@@ -233,6 +233,14 @@ describe('a title in llms.txt', () => {
   })
 })
 
+describe('an address in llms.txt', () => {
+  it('stays whole when it has a parenthesis', () => {
+    const doc = { kind: 'product', title: 'Size L', path: '/gifts/size)l', variations: [] }
+    const text = llms.buildLlmsTxt([doc], { origin })
+    assert.ok(text.includes('](' + origin + '/gifts/size%29l?'), text)
+  })
+})
+
 describe('llms-full.txt', () => {
   it('holds each document in Markdown, after a rule, with a source to cite', async () => {
     const text = llmsFull.buildLlmsFullTxt((await read()).docs, { origin })

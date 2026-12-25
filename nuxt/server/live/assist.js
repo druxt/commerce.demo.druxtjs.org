@@ -19,6 +19,10 @@
  * who claimed the thread hear its turns, so a code read off a screen or a
  * shared link shows nothing. The key is an HMAC of the code, so a hub that
  * restarts still knows it.
+ *
+ * The hub decides and tells its clients at once, and what Drupal has yet to
+ * hear is written after, a thread's writes one at a time. So a slow Drupal
+ * holds nobody up, and no late write undoes a newer one.
  */
 const { createHmac, randomUUID, timingSafeEqual } = require('crypto')
 const { roomCode, isCode } = require('./code')
@@ -36,6 +40,26 @@ const OWED_MAX = 1000
 // each time and then every five minutes.
 const RETRY_MS = 5000
 const RETRY_MAX = 5 * 60 * 1000
+// Conversations one client may open in a minute: each is a write to Drupal.
+const OPENS_PER_MINUTE = 10
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+/**
+ * The page a shopper is on, for the operator to see. An invitation to a cart
+ * or a session opens it to whoever has the code, so those stay out.
+ */
+const routeOf = (value) => {
+  const [path, query = ''] = String(value || '').split('#')[0].split('?')
+  const params = new URLSearchParams(query)
+  params.delete('join')
+  params.delete('session')
+  const rest = params.toString()
+  return (rest ? `${path}?${rest}` : path).slice(0, 200)
+}
+
+/** What Drupal keeps of a thread beside its turns. */
+const recordOf = (t) => ({ field_session: t.session, field_state: t.state })
+const sameRecord = (a, b) => !!a && a.field_session === b.field_session && a.field_state === b.field_state
 
 const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, idleMax = IDLE_MAX, owedMax = OWED_MAX, retryMs = RETRY_MS, log = () => {} } = {}) => {
   if (!secret) throw new Error('assist: a secret signs the visitor keys')
@@ -44,6 +68,8 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
   const codes = new Set()
   // Console client ids watching a session's threads.
   const watchers = new Map()
+  // When each client opened its latest conversations.
+  const opens = new WeakMap()
   let hubApi = null
 
   const fail = (hub, client, channel, message) => hub.send(client, 'error', channel, { message })
@@ -94,49 +120,57 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
     }
   }
 
-  const persistState = async (t) => {
-    if (!t.id) return
-    try {
-      await drupal.patch(`/jsonapi/message/conversation/${t.id}`, {
-        data: { type: 'message--conversation', id: t.id, attributes: { field_state: t.state } },
-      })
-    } catch (error) {
-      log(`conversation ${t.code}: state not written: ${error.message}`)
-    }
-  }
-
   // Each write names its own id, so one Drupal took without the hub hearing
-  // so is a conflict the second time, not a second copy.
+  // so is a conflict the second time, not a second copy. Whether it is new.
   const create = async (path, data) => {
     try {
       await drupal.post(path, { data })
+      return true
     } catch (error) {
       if (error.status !== 409) throw error
+      return false
     }
   }
 
-  // What Drupal does not have yet: the conversation, then its turns in order.
+  /** Whether Drupal does not have a thread in full yet. */
+  const owed = (t) => !t.id || !sameRecord(t.written, recordOf(t)) || t.unsaved.length > 0
+
+  // What Drupal does not have yet: the conversation, its latest state, then
+  // its turns in order. The thread can change during a write, so each round
+  // looks again.
   const write = async (t) => {
     try {
-      if (!t.id) {
-        const state = t.state
-        await create('/jsonapi/message/conversation', {
-          type: 'message--conversation',
-          id: t.uuid,
-          attributes: { field_code: t.code, field_session: t.session, field_state: state },
-        })
-        t.id = t.uuid
-        if (t.state !== state) await persistState(t)
-      }
-      while (t.unsaved.length) {
+      while (owed(t)) {
+        const record = recordOf(t)
+        if (!t.id) {
+          const created = await create('/jsonapi/message/conversation', {
+            type: 'message--conversation',
+            id: t.uuid,
+            attributes: { field_code: t.code, ...record },
+          })
+          t.id = t.uuid
+          // One that Drupal had is from an earlier try, with the state of then.
+          t.written = created ? record : null
+          continue
+        }
+        if (!sameRecord(t.written, record)) {
+          // A write that fails may still have been taken.
+          t.written = null
+          await drupal.patch(`/jsonapi/message/conversation/${t.id}`, {
+            data: { type: 'message--conversation', id: t.id, attributes: record },
+          })
+          t.written = record
+          continue
+        }
         const turn = t.unsaved[0]
         await create('/jsonapi/message/chat', {
           type: 'message--chat',
-          id: turn.id,
+          id: turn.ref,
           attributes: { field_author: turn.author, field_body: turn.body, field_picks: turn.picks ? JSON.stringify(turn.picks) : '' },
           relationships: { field_conversation: { data: { type: 'message--conversation', id: t.id } } },
         })
-        t.unsaved.shift()
+        // The queue can have let go of it while it was written.
+        t.unsaved = t.unsaved.filter((x) => x !== turn)
       }
       if (t.failures) log(`conversation ${t.code}: written`)
       t.failures = 0
@@ -153,7 +187,7 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
     if (!t.saving) {
       t.saving = write(t).then(() => {
         t.saving = null
-        if (!t.failures) return t.unsaved.length ? save(t) : prune()
+        if (!t.failures) return owed(t) ? save(t) : prune()
         prune()
         if (threads.get(t.code) !== t) return
         t.retry = setTimeout(() => save(t), Math.min(retryMs * t.failures, RETRY_MAX))
@@ -166,15 +200,13 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
 
   // A replay shows the latest turns, so the oldest past that number are not owed.
   const persistTurn = (t, turn) => {
-    t.unsaved.push({ ...turn, id: randomUUID() })
+    t.unsaved.push(turn)
     if (t.unsaved.length > TURNS_MAX) t.unsaved.shift()
     return save(t)
   }
 
   // A thread somebody is in, or that waits for a person on an open session.
   const inUse = (t) => t.visitor || t.operator || (t.state === 'waiting' && registry.get(t.session))
-  // One Drupal does not have in full yet.
-  const owed = (t) => !t.id || t.unsaved.length > 0
 
   /** Let go of the threads left longest ago. Drupal brings a written one back. */
   const prune = () => {
@@ -189,13 +221,13 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
   }
 
   /** The thread goes back to the concierge. */
-  const giveBack = async (hub, t) => {
+  const giveBack = (hub, t) => {
     t.operator = null
     t.operatorName = ''
     t.state = 'concierge'
-    await persistState(t)
     tell(hub, t, 'handback', { code: t.code })
     tellWatchers(hub, t.session, 'assist:thread', summary(t))
+    return save(t)
   }
 
   /**
@@ -223,12 +255,15 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
         body: c.attributes.field_body || '',
         picks: picksOf(c.attributes.field_picks),
         at: Date.parse(c.attributes.created) || Date.now(),
+        // The id is the name its sender gave it, so a tab knows its own.
+        ref: c.id,
       }))
       const session = row.attributes.field_session || ''
       // Nobody can answer a wait whose session is over, so the visitor may ask again.
       const waiting = row.attributes.field_state === 'waiting' && !!registry.get(session)
       const t = {
         id: row.id,
+        written: { field_session: session, field_state: row.attributes.field_state },
         code,
         session,
         state: waiting ? 'waiting' : row.attributes.field_state === 'closed' ? 'closed' : 'concierge',
@@ -243,7 +278,9 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
       }
       threads.set(code, t)
       codes.add(code)
-      prune()
+      // A wait or an operator from before is over, and Drupal hears so.
+      if (owed(t)) save(t)
+      else prune()
       return t
     } catch (error) {
       log(`conversation ${code}: not recovered: ${error.message}`)
@@ -289,6 +326,15 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
       const code = channel.slice('assist:'.length)
       if (code === 'new') {
         for (const set of watchers.values()) set.delete(client.id)
+        for (const t of threads.values()) {
+          // A console that stops following has signed out, or its session is
+          // over: the threads it claimed go back, from before a reload as well.
+          if (t.operator === client.id) giveBack(hub, t)
+          // A visitor that left before its code came never joins the thread.
+          const joined = hub.members(channel.replace('new', t.code)).some((m) => m.id === client.id)
+          if (t.visitor === client.id && !joined) t.visitor = null
+        }
+        prune()
         return
       }
       const t = threads.get(code)
@@ -307,11 +353,16 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
       if (code === 'new') {
         // A visitor's panel opens a conversation.
         if (type === 'open') {
+          const since = Date.now() - 60000
+          const recent = (opens.get(client) || []).filter((at) => at > since)
+          if (recent.length >= OPENS_PER_MINUTE) return fail(hub, client, channel, 'That is a lot of conversations. Try again in a minute.')
+          opens.set(client, [...recent, Date.now()])
           const session = isCode(String(payload.session || '')) ? payload.session : ''
           const next = roomCode(codes, rand)
           codes.add(next)
           const t = {
             id: null,
+            written: null,
             uuid: randomUUID(),
             code: next,
             session,
@@ -322,14 +373,14 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
             visitor: client.id,
             operator: null,
             operatorName: '',
-            route: String(payload.route || '').slice(0, 200),
+            route: routeOf(payload.route),
             visitorName: client.name || '',
           }
           threads.set(next, t)
           // The conversation goes on while Drupal is away, and is written when
           // it is back.
-          await save(t)
-          return hub.send(client, 'conversation', channel, { code: next, key: keyOf(next) })
+          hub.send(client, 'conversation', channel, { code: next, key: keyOf(next) })
+          return save(t)
         }
         // A console follows a session's threads.
         if (type === 'list') {
@@ -349,7 +400,7 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
       const t = await found(hub, client, channel, code)
       if (!t) return
       // An operator answers for a session, so its end takes the thread back.
-      if (t.operator && !registry.get(t.session)) await giveBack(hub, t)
+      if (t.operator && !registry.get(t.session)) giveBack(hub, t)
 
       // The key's holder is the visitor: back after a reload, even while an
       // operator has the thread.
@@ -366,17 +417,19 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
         const account = await accountOf(drupalUrl, payload.token)
         if (!account || !account.roles.includes('operator')) return fail(hub, client, channel, 'Only an operator can claim a thread.')
         if (!t.session || !registry.get(t.session)) return fail(hub, client, channel, 'Only an operator on the session can claim its threads.')
+        // It can have signed out while Drupal was asked who it is.
+        if (!(watchers.get(t.session) || new Set()).has(client.id)) return fail(hub, client, channel, 'Follow the session first.')
         if (!hub.members(channel).some((m) => m.id === client.id)) return fail(hub, client, channel, 'Join the thread first.')
         if (t.operator && t.operator !== client.id) return fail(hub, client, channel, `${t.operatorName} has this thread.`)
         t.operator = client.id
         t.operatorName = account.name
         t.state = 'with_operator'
         t.waitingSince = 0
-        await persistState(t)
         log(`conversation ${code}: claimed by ${account.name}`)
         tell(hub, t, 'operator', { code, name: account.name })
         tellWatchers(hub, t.session, 'assist:thread', summary(t))
-        return hub.send(client, 'thread', channel, threadPayload(t))
+        hub.send(client, 'thread', channel, threadPayload(t))
+        return save(t)
       }
 
       if (!isVisitor && !isOperator) return fail(hub, client, channel, 'This is not your conversation.')
@@ -391,41 +444,47 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
           ? payload.picks.slice(0, 4).map((p) => ({ sku: String(p.sku || '').slice(0, 80), why: String(p.why || '').slice(0, 120) }))
           : undefined
         if (!body && !(picks && picks.length)) return
-        // The sender's own name for the turn, so its panel knows it in a replay.
-        const ref = typeof payload.ref === 'string' ? payload.ref.slice(0, 40) : undefined
+        // The sender's own name for the turn, which is its id in Drupal too, so
+        // its panel knows it in a replay. One heard twice is one turn.
+        const ref = UUID.test(payload.ref) ? payload.ref : randomUUID()
+        if (t.turns.some((x) => x.ref === ref)) return
         const turn = { author, body, picks, at: Date.now(), by: author === 'operator' ? t.operatorName : '', ref }
         t.turns.push(turn)
         if (t.turns.length > TURNS_MAX) t.turns.shift()
-        if (payload.route) t.route = String(payload.route).slice(0, 200)
+        if (payload.route) t.route = routeOf(payload.route)
         if (payload.cartCount !== undefined) t.cartCount = Number(payload.cartCount) || 0
-        persistTurn(t, turn)
         tell(hub, t, 'turn', { code, ...turn })
         tellWatchers(hub, t.session, 'assist:thread', summary(t))
-        return
+        return persistTurn(t, turn)
       }
 
       if (type === 'wait' && isVisitor) {
         // The person asked for is already here.
         if (t.operator) return
-        if (!t.session) return fail(hub, client, channel, 'No operator session is open for this visit.')
+        // The session the shopper is in now, which can be a later one than the
+        // conversation began in.
+        const session = isCode(String(payload.session || '')) ? payload.session : t.session
+        if (!session || !registry.get(session)) return fail(hub, client, channel, 'No operator session is open for this visit.')
+        if (session !== t.session) {
+          tellWatchers(hub, t.session, 'assist:thread', { ...summary(t), state: 'closed' })
+          t.session = session
+        }
         t.state = 'waiting'
         t.waitingSince = Date.now()
-        await persistState(t)
         tell(hub, t, 'state', { code, state: t.state })
         tellWatchers(hub, t.session, 'assist:waiting', summary(t))
-        return
+        return save(t)
       }
 
       if (type === 'cancel' && isVisitor && t.state === 'waiting') {
         t.state = 'concierge'
         t.waitingSince = 0
-        await persistState(t)
         tell(hub, t, 'state', { code, state: t.state })
         tellWatchers(hub, t.session, 'assist:thread', summary(t))
-        return
+        return save(t)
       }
 
-      if (type === 'handback' && isOperator) await giveBack(hub, t)
+      if (type === 'handback' && isOperator) return giveBack(hub, t)
     },
   }
 

@@ -68,7 +68,9 @@ const ldScript = (hid, graph) => ({
 /**
  * A page's head, as the Umami demo and druxtjs.org write theirs: one
  * description, Open Graph and Twitter cards, a canonical link and the
- * structured data. Components lower in the tree replace these by hid.
+ * structured data. Components lower in the tree replace these by hid. The
+ * description is text: one from Drupal's HTML goes through clampDescription
+ * first, and a second time would take a literal `<` for a tag.
  */
 export function seoHead({ origin, path, title, description, image, type = 'website', robots, graphs = [] }) {
   const url = canonicalUrl(origin, path)
@@ -78,7 +80,7 @@ export function seoHead({ origin, path, title, description, image, type = 'websi
     ...graphs.map((graph, i) => ldScript(`ld-page-${i}`, graph)),
   ]
   const heading = title || SITE_TITLE
-  const summary = clampDescription(description || SITE_DESCRIPTION)
+  const summary = description || SITE_DESCRIPTION
   const shareImage = absolute(origin, image || SITE_CARD)
   const shareTitle = `${heading} · ${SITE_NAME}`
 

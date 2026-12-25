@@ -16,8 +16,9 @@ let connecting
 // Goes up with every reset, so an answer knows whether its question still stands.
 let generation = 0
 
-/** A name for a turn this tab sends, which the hub gives back with it. */
-const turnRef = () => Math.random().toString(36).slice(2) + Date.now().toString(36)
+/** A name for a turn this tab sends: its id in Drupal, which a replay has. */
+const turnRef = () =>
+  'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
 
 const greeting = () => ({ role: 'bot', text: GREETING, chips: CHIPS, at: 0 })
 
@@ -51,6 +52,8 @@ export const state = () => ({
 export const getters = {
   productCount: (state, getters, rootState) => rootState.catalogue.items.length,
   withOperator: (state) => state.threadState === 'with_operator',
+  // A person has the thread or was asked for, and the concierge is quiet.
+  paused: (state) => state.threadState !== 'concierge',
 }
 
 /** A hub turn as a panel message. */
@@ -98,6 +101,14 @@ export const mutations = {
     state.threadState = threadState
     if (operatorName !== undefined) state.operatorName = operatorName
     state.waitingSince = threadState === 'waiting' ? Date.now() : 0
+  },
+  // The hub let go of the conversation. What was said stays on the panel, and
+  // the next question opens another.
+  ended(state) {
+    state.conversation = ''
+    state.threadState = 'concierge'
+    state.operatorName = ''
+    state.waitingSince = 0
   },
   picksShown(state, skus) {
     state.picksShown = skus
@@ -165,6 +176,11 @@ export const actions = {
             commit('push', { role: 'sys', text: `${payload.name} joined · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` })
             commit('threadState', { threadState: 'with_operator', operatorName: payload.name })
           }
+          if (type === 'ended') commit('ended')
+          if (type === 'refused') {
+            commit('push', { role: 'sys', text: payload.message })
+            commit('threadState', { threadState: 'concierge' })
+          }
           if (type === 'state') commit('threadState', { threadState: payload.state })
           if (type === 'handback') {
             commit('push', { role: 'sys', text: 'The concierge is back on the thread.' })
@@ -185,12 +201,14 @@ export const actions = {
   },
 
   // One turn: the question goes on the thread, the answer follows. With a
-  // person on the thread the question goes to them and the concierge is
-  // quiet. A scripted answer waits out a short delay so it reads as considered.
-  async ask({ commit, state, getters, rootState }, message) {
+  // person on the thread, or asked for, the question goes to them and the
+  // concierge is quiet. A scripted answer waits out a short delay so it reads as considered.
+  async ask({ commit, state, getters, rootState, dispatch }, message) {
     const text = String(message || '').trim()
     if (!text || state.pending) return
     const asked = generation
+    // The conversation before this one ended while the panel was open.
+    if (this.$live && !state.conversation && !connecting) dispatch('connect')
     // A question asked while the conversation opens goes on the thread after
     // the replay, which would take it off again.
     if (connecting) {
@@ -207,7 +225,7 @@ export const actions = {
       if (ref) live.turn(author, message.text, picks, { ...extra, ref })
     }
     say({ role: 'user', text }, 'visitor', undefined, { route: this.$router.currentRoute.fullPath, cartCount: rootState.cart.lines.length })
-    if (getters.withOperator) return
+    if (getters.paused) return
     commit('pending', true)
     const started = Date.now()
     let answer
@@ -229,8 +247,9 @@ export const actions = {
     // The conversation was reset: this answers a question that is gone, and
     // the one being thought about now is another.
     if (asked !== generation) return
-    // A person arrived while the concierge thought: their thread, not its.
-    if (state.threadState === 'with_operator') return commit('pending', false)
+    // A person was asked for, or arrived, while the concierge thought: their
+    // thread, not its.
+    if (getters.paused) return commit('pending', false)
     say({ role: 'bot', text: answer.note, picks: answer.picks, source: answer.source }, 'concierge', answer.picks)
     commit('pending', false)
   },

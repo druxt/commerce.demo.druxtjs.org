@@ -270,6 +270,7 @@ test('a console that joins a thread with no visitor in it claims it as the opera
   // The visitor's tab goes, so the thread has nobody in its visitor slot.
   await s.hub.exit(s.handler, `assist:${code}`, v)
   const c = client('c')
+  await watch(s, c)
   await s.hub.enter(s.handler, `assist:${code}`, c)
   await s.handler.message(s.hub, `assist:${code}`, c, 'claim', { token: operatorToken })
   await s.handler.message(s.hub, `assist:${code}`, c, 'turn', {
@@ -529,6 +530,35 @@ test('the threads Drupal does not have are held up to a number, the oldest let g
   assert.deepEqual([...s.handler.threads.keys()].sort(), [codes[1], codes[2]].sort())
 })
 
+test('a queue that fills while a turn is being written loses only turns past the latest 200', async () => {
+  const drupal = awayDrupal()
+  const s = setup(drupal, { retryMs: 0 })
+  const v = client('v')
+  const code = await open(s, v)
+  const t = s.handler.threads.get(code)
+  for (let i = 1; i <= 200; i++) await say(s, code, v, `Turn ${i}`)
+  // Drupal is back, and holds the first turn's write until the next turn is in.
+  const { post } = drupal
+  let go
+  drupal.post = async (path, document) => {
+    if (document.data.attributes.field_body === 'Turn 1')
+      await new Promise((resolve) => (go = resolve))
+    return post(path, document)
+  }
+  drupal.away = false
+  await until(() => go)
+  const last = say(s, code, v, 'Turn 201')
+  go()
+  await last
+  await until(() => t.unsaved.length === 0)
+  const bodies = drupal.taken().map((d) => d.attributes.field_body)
+  assert.deepEqual(
+    bodies.filter(Boolean),
+    Array.from({ length: 201 }, (_, i) => `Turn ${i + 1}`)
+  )
+})
+
+const REF = '0c5f6a0e-3f0b-4f7e-9d55-2a4f1a1b7c11'
 test('a turn comes back with the name its sender gave it', async () => {
   const s = setup(drupalStub())
   const v = client('v')
@@ -536,9 +566,9 @@ test('a turn comes back with the name its sender gave it', async () => {
   await s.handler.message(s.hub, `assist:${code}`, v, 'turn', {
     author: 'visitor',
     text: 'Hi',
-    ref: 'r1',
+    ref: REF,
   })
-  assert.equal(s.handler.threads.get(code).turns[0].ref, 'r1')
+  assert.equal(s.handler.threads.get(code).turns[0].ref, REF)
 })
 
 test('a thread Drupal cannot be asked about is not called ended', async () => {
@@ -574,6 +604,7 @@ const claimed = async (s, id = 'c') => {
   const v = client('v')
   const code = await open(s, v)
   const c = client(id)
+  await watch(s, c)
   await s.hub.enter(s.handler, `assist:${code}`, c)
   await s.handler.message(s.hub, `assist:${code}`, c, 'claim', { token: operatorToken })
   return { v, c, code, t: s.handler.threads.get(code) }
@@ -591,6 +622,7 @@ test('a second console cannot take a claimed thread', async () => {
   const s = setup()
   const { code, t } = await claimed(s)
   const late = client('c2')
+  await watch(s, late)
   await s.hub.enter(s.handler, `assist:${code}`, late)
   await s.handler.message(s.hub, `assist:${code}`, late, 'claim', { token: operatorToken })
   assert.deepEqual(errorsTo(s.hub, 'c2'), ['Sam has this thread.'])
@@ -611,4 +643,206 @@ test('the end of a session takes its threads back from the operator', async () =
   assert.ok(s.hub.sent.some((m) => m.to === 'v' && m.type === 'handback'))
   await say(s, code, c, 'Hello', 'operator')
   assert.deepEqual(errorsTo(s.hub, 'c'), ['This is not your conversation.'])
+})
+
+test('a turn has the same name after the hub forgot it, and one sent twice is one turn', async () => {
+  const s = setup()
+  const v = client('v')
+  const code = await open(s, v)
+  const turn = { author: 'visitor', text: 'Hi', ref: REF }
+  await s.handler.message(s.hub, `assist:${code}`, v, 'turn', turn)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'turn', turn)
+  const chats = s.drupal.writes.filter((w) => w[1] === '/jsonapi/message/chat')
+  assert.equal(chats.length, 1)
+  const { id, attributes } = chats[0][2].data
+  assert.equal(id, REF)
+  const later = setup(
+    drupalStub({
+      '/jsonapi/message/conversation': {
+        data: [
+          {
+            id: 'conv-1',
+            attributes: { field_code: code, field_session: '', field_state: 'concierge' },
+          },
+        ],
+      },
+      '/jsonapi/message/chat': { data: [{ id, attributes }] },
+    })
+  )
+  await resume(later, client('v'), code)
+  const thread = later.hub.sent.find((m) => m.type === 'thread').payload
+  assert.equal(thread.turns[0].ref, REF)
+})
+
+// The states Drupal was given, in order.
+const statesOf = (drupal) =>
+  drupal.writes
+    .filter((w) => w[1].startsWith('/jsonapi/message/conversation') && w[0] !== 'GET')
+    .map((w) => w[2].data.attributes.field_state)
+
+test('a cancel during the write of the wait is what Drupal ends with, and nobody waits for it', async () => {
+  const s = setup()
+  const v = client('v')
+  const code = await open(s, v)
+  const { patch } = s.drupal
+  let go
+  s.drupal.patch = async (path, document) => {
+    if (document.data.attributes.field_state === 'waiting') await new Promise((r) => (go = r))
+    return patch(path, document)
+  }
+  s.handler.message(s.hub, `assist:${code}`, v, 'wait', {})
+  await until(() => go)
+  const cancelled = s.handler.message(s.hub, `assist:${code}`, v, 'cancel', {})
+  await new Promise((resolve) => setImmediate(resolve))
+  const told = s.hub.sent.filter((m) => m.type === 'state').map((m) => m.payload.state)
+  assert.deepEqual(told, ['waiting', 'concierge'])
+  go()
+  await cancelled
+  await until(() => statesOf(s.drupal).length === 3)
+  assert.deepEqual(statesOf(s.drupal), ['concierge', 'waiting', 'concierge'])
+})
+
+test('a state Drupal did not take is written when it can be, and the thread stays until then', async () => {
+  const s = setup(drupalStub(), { retryMs: 1, idleMax: 0 })
+  const v = client('v')
+  const code = await open(s, v)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'wait', {})
+  const { patch } = s.drupal
+  s.drupal.patch = async () => {
+    throw new Error('Drupal is down')
+  }
+  await s.handler.message(s.hub, `assist:${code}`, v, 'cancel', {})
+  await s.hub.exit(s.handler, `assist:${code}`, v)
+  assert.ok(s.handler.threads.has(code))
+  s.drupal.patch = patch
+  await until(() => !s.handler.threads.has(code))
+  assert.equal(statesOf(s.drupal).at(-1), 'concierge')
+})
+
+test('a conversation Drupal had from an earlier try gets the state of now', async () => {
+  const drupal = drupalStub()
+  const { post } = drupal
+  let tries = 0
+  drupal.post = async (path, document) => {
+    if (path !== '/jsonapi/message/conversation') return post(path, document)
+    if (++tries > 1) throw Object.assign(new Error('Conflict'), { status: 409 })
+    await post(path, document)
+    throw new Error('socket hang up')
+  }
+  const s = setup(drupal, { retryMs: 5 })
+  const v = client('v')
+  const code = await open(s, v)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'wait', {})
+  await until(() => statesOf(drupal).length === 2)
+  assert.deepEqual(statesOf(drupal), ['concierge', 'waiting'])
+})
+
+test('a claim given up while Drupal is slow leaves the visitor with the concierge', async () => {
+  const s = setup()
+  const v = client('v')
+  const code = await open(s, v)
+  const c = client('c')
+  await watch(s, c)
+  await s.hub.enter(s.handler, `assist:${code}`, c)
+  const { patch } = s.drupal
+  const held = []
+  s.drupal.patch = async (path, document) => {
+    await new Promise((resolve) => held.push(resolve))
+    return patch(path, document)
+  }
+  s.handler.message(s.hub, `assist:${code}`, c, 'claim', { token: operatorToken })
+  await until(() => held.length)
+  s.hub.exit(s.handler, `assist:${code}`, c)
+  while (held.length) {
+    held.shift()()
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  const told = s.hub.sent.filter((m) => m.to === 'v' && /operator|handback/.test(m.type))
+  assert.deepEqual(
+    told.map((m) => m.type),
+    ['operator', 'handback']
+  )
+  assert.equal(statesOf(s.drupal).at(-1), 'concierge')
+})
+
+test('a console that signs out loses the threads it claimed, and a claim still being checked', async () => {
+  let answer
+  const slow = async (url, bearer) => {
+    if (answer) await new Promise((resolve) => (answer = resolve))
+    return accountOf(url, bearer)
+  }
+  const s = setup(drupalStub(), { accountOf: slow })
+  const { v, c, code, t } = await claimed(s)
+  await s.hub.exit(s.handler, 'assist:new', c)
+  assert.equal(t.operator, null)
+  s.hub.sent.length = 0
+  await say(s, code, v, 'Anyone?')
+  assert.ok(!s.hub.sent.some((m) => m.to === 'c' && m.type === 'turn'))
+  // Signed in again, it claims, and signs out before Drupal has said who it is.
+  await watch(s, c)
+  answer = true
+  const claim = s.handler.message(s.hub, `assist:${code}`, c, 'claim', { token: operatorToken })
+  await until(() => typeof answer === 'function')
+  await s.hub.exit(s.handler, 'assist:new', c)
+  answer()
+  await claim
+  assert.equal(t.operator, null)
+})
+
+test('a visitor that left before its code came does not hold the thread', async () => {
+  const s = setup(drupalStub(), { idleMax: 0 })
+  const v = client('v')
+  await s.hub.enter(s.handler, 'assist:new', v)
+  await s.handler.message(s.hub, 'assist:new', v, 'open', { session: 'SESS22' })
+  assert.equal(s.handler.threads.size, 1)
+  await s.hub.exit(s.handler, 'assist:new', v)
+  assert.equal(s.handler.threads.size, 0)
+})
+
+test('one client opens a few conversations a minute, and no more', async () => {
+  let n = 0
+  const rand = () => (((n * 7 + Math.floor(n++ / 6)) % 32) + 0.5) / 32
+  const s = setup(drupalStub(), { rand })
+  const v = client('v')
+  await s.hub.enter(s.handler, 'assist:new', v)
+  for (let i = 0; i < 12; i++) await s.handler.message(s.hub, 'assist:new', v, 'open', {})
+  assert.equal(s.handler.threads.size, 10)
+  assert.equal(errorsTo(s.hub, 'v').length, 2)
+})
+
+test('asking for a person asks the session the shopper is in now, and an ended one says so', async () => {
+  const sessions = new Set(['SESS22'])
+  const s = setup(drupalStub(), {
+    registry: { get: (code) => (sessions.has(code) ? { code } : undefined) },
+  })
+  const v = client('v')
+  const code = await open(s, v)
+  sessions.delete('SESS22')
+  await s.handler.message(s.hub, `assist:${code}`, v, 'wait', { session: 'SESS22' })
+  assert.deepEqual(errorsTo(s.hub, 'v'), ['No operator session is open for this visit.'])
+  assert.equal(s.handler.threads.get(code).state, 'concierge')
+  sessions.add('SESS33')
+  const c = client('c')
+  await watch(s, c, 'SESS33')
+  await s.handler.message(s.hub, `assist:${code}`, v, 'wait', { session: 'SESS33' })
+  assert.ok(s.hub.sent.some((m) => m.to === 'c' && m.type === 'assist:waiting'))
+  const last = s.drupal.writes.filter((w) => w[0] === 'PATCH').at(-1)[2].data.attributes
+  assert.deepEqual(last, { field_session: 'SESS33', field_state: 'waiting' })
+})
+
+test("an invitation in the shopper's address is not shown to the operator", async () => {
+  const s = setup()
+  const c = client('c')
+  await watch(s, c)
+  const v = client('v')
+  const code = await open(s, v)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'turn', {
+    author: 'visitor',
+    text: 'Hi',
+    route: '/catalogue?q=hat&join=ABCDEF&session=SESS22#top',
+  })
+  const { route } = s.hub.sent
+    .filter((m) => m.to === 'c' && m.type === 'assist:thread')
+    .at(-1).payload
+  assert.equal(route, '/catalogue?q=hat')
 })

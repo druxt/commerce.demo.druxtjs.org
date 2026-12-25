@@ -4,6 +4,7 @@
  * and otherwise answers from the scripted matcher. The browser never sees
  * which, beyond `source`.
  */
+const fetch = require('../fetch')
 const { cachedCatalogue } = require('./catalogue')
 const { askModel } = require('./model')
 const { match, CHIPS } = require('./matcher')
@@ -81,7 +82,7 @@ const createAssistRoute = ({
   drupalUrl,
   apiKey = process.env.ANTHROPIC_API_KEY,
   model = process.env.ASSIST_MODEL,
-  fetch: request = globalThis.fetch,
+  fetch: request = fetch,
   now = Date.now,
   limits = {},
   // Whether a router in front adds the address it saw, as Lagoon's does.

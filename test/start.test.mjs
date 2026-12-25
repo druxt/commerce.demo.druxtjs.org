@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 
 import { fetchPage } from '../nuxt/scripts/loading.mjs'
-import { plan, ready } from '../nuxt/scripts/start.mjs'
+import { backendBeside, plan, ready } from '../nuxt/scripts/start.mjs'
 
 test('with nothing asked, the port and the host are the ones nuxt.config.js takes', () => {
   assert.deepEqual(plan([], {}), {
@@ -28,6 +28,19 @@ test('an argument wins over the environment', () => {
   const { port, host } = plan(['dev', '--port', '5000', '-H', 'localhost'], env)
   assert.equal(port, 5000)
   assert.equal(host, 'localhost')
+})
+
+test("the mock gives way to a site on the mock's own port", async () => {
+  const find = async (from) => from + 2
+  assert.equal((await backendBeside({}, 3000, find)).port, 3005)
+  const moved = await backendBeside({}, 3005, find)
+  assert.equal(moved.port, 3008)
+  assert.equal(moved.url, 'http://127.0.0.1:3008')
+  assert.equal((await backendBeside({ DRUXT_MOCK_PORT: '3010' }, 3010, find)).port, 3010)
+  assert.equal(
+    (await backendBeside({ DRUXT_BASE_URL: 'http://drupal' }, 3005, find)).url,
+    'http://drupal'
+  )
 })
 
 const serving = async (t, answer) => {

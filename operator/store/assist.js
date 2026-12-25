@@ -57,6 +57,8 @@ const bearer = (auth) =>
 
 // The rooms of the threads this console claimed.
 const claimed = new Set()
+// The claims not answered yet, each by its room with a way to end it.
+const claiming = new Map()
 
 const CLAIM_MS = 10000
 const OFFLINE = 'The live connection is down. Try again in a moment.'
@@ -88,12 +90,14 @@ export const actions = {
   unfollow({ commit }) {
     stopListening()
     const sockets = this.$sockets
-    const channels = ['assist:new', ...claimed]
+    const channels = ['assist:new', ...claimed, ...claiming.keys()]
+    claiming.forEach((end) => end())
+    claimed.forEach((channel) => sockets.leave(channel))
     claimed.clear()
-    channels.forEach((channel) => sockets.leave(channel))
+    sockets.leave('assist:new')
     // The hub keeps a socket's rooms while it reconnects, so one that is down
     // leaves them when it is back.
-    if (!sockets.state.connected) {
+    if (!sockets.send('leave', 'assist:new')) {
       const off = sockets.on('hello', () => {
         off()
         channels.forEach((channel) => sockets.send('leave', channel))
@@ -116,6 +120,7 @@ export const actions = {
         clearTimeout(timer)
         offOp()
         offErr()
+        claiming.delete(channel)
         if (won) claimed.add(channel)
         else {
           sockets.leave(channel)
@@ -129,21 +134,24 @@ export const actions = {
         'error',
         (m) => m.channel === channel && done(false, m.payload.message)
       )
+      claiming.set(channel, () => done(false, ''))
       sockets.join(channel)
       sockets.send('claim', channel, { token: bearer(this.$auth) })
     })
   },
 
-  // An operator's turn, with picks to forward if any.
-  say(context, { code, text, picks }) {
-    this.$sockets.send('turn', `assist:${code}`, { author: 'operator', text, picks })
+  // An operator's turn, with picks to forward if any. Whether it went out, so
+  // the page keeps what did not.
+  say({ commit }, { code, text, picks }) {
+    const sent = this.$sockets.send('turn', `assist:${code}`, { author: 'operator', text, picks })
+    commit('error', sent ? '' : OFFLINE)
+    return sent
   },
 
   handback({ commit }, code) {
     const channel = `assist:${code}`
     // The thread is still this console's until the hub hears of it.
-    if (!this.$sockets.state.connected) return commit('error', OFFLINE)
-    this.$sockets.send('handback', channel, {})
+    if (!this.$sockets.send('handback', channel, {})) return commit('error', OFFLINE)
     this.$sockets.leave(channel)
     claimed.delete(channel)
     commit('select', '')

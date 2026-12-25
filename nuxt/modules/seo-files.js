@@ -26,6 +26,14 @@ export default function () {
     return content
   }
 
+  // The routes whose page was written. Nuxt's own list has the ones that
+  // failed as well.
+  const written = new Set()
+  this.nuxt.hook('generate:before', () => written.clear())
+  this.nuxt.hook('generate:routeCreated', ({ route, errors }) => {
+    if (!(errors || []).length) written.add(route)
+  })
+
   // Registered after druxt-site, whose router module adds the route.
   this.extendRoutes((routes) => {
     for (const route of routes) {
@@ -51,7 +59,7 @@ export default function () {
     const origin = siteOrigin()
     const dir = generator.nuxt.options.generate.dir
     const docs = await readAll()
-    const routes = [...(generator.generatedRoutes || [])]
+    const routes = [...written]
 
     const files = {
       'robots.txt': buildRobots({ origin }),

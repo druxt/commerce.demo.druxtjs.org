@@ -35,3 +35,19 @@ test('a paragraph that begins as a list or a heading would stays a paragraph', (
   assert.equal(htmlToMarkdown('<ol><li>First</li></ol>'), '1. First')
   assert.equal(htmlToMarkdown('<p><strong>Bold</strong> start</p>'), '**Bold** start')
 })
+
+test('an emphasis its neighbours would break is written as its element', () => {
+  const md = (html) => htmlToMarkdown(html)
+  assert.equal(md('<p><strong>Tip:</strong>Use this.</p>'), '<strong>Tip:</strong>Use this.')
+  assert.equal(md('<p><strong>Tip: </strong>Use this.</p>'), '**Tip:** Use this.')
+  assert.equal(md('<p><strong>Tip:</strong> Use this.</p>'), '**Tip:** Use this.')
+  assert.equal(md('<p><em>50%</em>off</p>'), '<em>50%</em>off')
+  assert.equal(md('<p>say<em>"hi"</em> now</p>'), 'say<em>"hi"</em> now')
+  assert.equal(md('<p>any<em>bo</em>dy</p>'), 'any*bo*dy')
+  assert.equal(md('<p>(<em>50%</em>)</p>'), '(*50%*)')
+  assert.equal(md('<p><strong>a</strong><strong>b</strong></p>'), '<strong>a</strong>**b**')
+  assert.equal(
+    md('<p><span><strong>Tip:</strong></span>Use this.</p>'),
+    '<strong>Tip:</strong>Use this.'
+  )
+})

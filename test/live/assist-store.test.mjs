@@ -59,6 +59,9 @@ const panel = async () => {
     get withOperator() {
       return store.getters.withOperator(state)
     },
+    get paused() {
+      return store.getters.paused(state)
+    },
   }
   const dispatch = async (type, payload) =>
     store.actions[type].call(app, { state, commit, dispatch, getters, rootState }, payload)
@@ -195,4 +198,62 @@ test('asking for a person who is on the thread does not ask again', async () => 
   await p.dispatch('talk')
   assert.deepEqual(p.turns, [])
   assert.equal(p.state.threadState, 'with_operator')
+})
+
+test('the concierge is quiet while a person is waited for, and answers again after', async () => {
+  const p = await panel()
+  const open = p.dispatch('openPanel')
+  await settle()
+  await p.opened()
+  await open
+  const thinking = p.dispatch('ask', 'A gift')
+  await settle()
+  await p.dispatch('talk')
+  p.posts[0].answer('Too late.')
+  await thinking
+  assert.equal(p.state.pending, false)
+  assert.ok(!p.said().includes('Too late.'))
+  await p.dispatch('ask', 'For my sister')
+  assert.equal(p.posts.length, 1)
+  assert.deepEqual(p.turns.at(-1), ['visitor', 'For my sister'])
+  await p.hears('state', { state: 'concierge' })
+  p.dispatch('ask', 'Never mind')
+  await settle()
+  assert.equal(p.posts.length, 2)
+})
+
+test('after the hub lets go of the conversation, the next question opens another', async () => {
+  const p = await panel()
+  const open = p.dispatch('openPanel')
+  await settle()
+  await p.opened()
+  await open
+  await p.hears('operator', { name: 'Sam' })
+  p.live.thread.code = ''
+  await p.hears('ended')
+  assert.equal(p.state.threadState, 'concierge')
+  assert.equal(p.state.operatorName, '')
+  const asked = p.dispatch('ask', 'Hello?')
+  await settle()
+  assert.equal(p.opening.length, 2)
+  await p.opened(1, 'NEW')
+  await settle()
+  assert.equal(p.state.conversation, 'NEW')
+  assert.deepEqual(p.turns, [['visitor', 'Hello?']])
+  p.posts[0].answer('Hi.')
+  await asked
+  assert.deepEqual(p.said(), ['Hello?', 'Hi.'])
+})
+
+test('a person who cannot come leaves the shopper with the concierge, and says why', async () => {
+  const p = await panel()
+  const open = p.dispatch('openPanel')
+  await settle()
+  await p.opened()
+  await open
+  await p.dispatch('talk')
+  assert.equal(p.state.threadState, 'waiting')
+  await p.hears('refused', { message: 'No operator session is open for this visit.' })
+  assert.equal(p.state.threadState, 'concierge')
+  assert.match(p.state.messages.at(-1).text, /No operator session/)
 })
