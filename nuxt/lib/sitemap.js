@@ -5,17 +5,11 @@
  * Pure and side-effect free, so they can be tested without a build.
  */
 
-/**
- * The pages worth listing, with the home ranked first and products and posts
- * above the listings. Anything else the run wrote is one visitor's cart,
- * checkout or order, a preview or a redirect, and stays out.
- */
-const CONTENT = [
-  { test: /^\/$/, priority: 1.0 },
-  { test: /^\/products\/[^/]+$/, priority: 0.8 },
-  { test: /^\/blog\/.+$/, priority: 0.8 },
-  { test: /^\/(catalogue|blog)$/, priority: 0.6 },
-]
+/** The site's own pages worth listing: the home, then the listings. */
+const PAGES = { '/': 1.0, '/catalogue': 0.6, '/blog': 0.6 }
+
+/** A product or a post, at whatever path Drupal gives it. */
+const CONTENT_PRIORITY = 0.8
 
 const escapeXml = (value) =>
   String(value)
@@ -25,25 +19,35 @@ const escapeXml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;')
 
-const priorityOf = (path) => (CONTENT.find(({ test }) => test.test(path)) || {}).priority
+const trimmed = (path) => String(path).replace(/\/+$/, '') || '/'
 
-/** Each content page's path once, without a trailing slash. */
-const publicPaths = (routes) => {
-  const seen = new Set()
+/**
+ * Each public page's path once, without a trailing slash, with its priority.
+ * Anything else the run wrote is one visitor's cart, checkout or order, a
+ * preview or a redirect, and stays out.
+ *
+ * @param {Iterable<string>} routes - The generated route paths.
+ * @param {Array<{path: string}>} docs - Documents from readContent().
+ * @returns {Array<[string, number]>} The paths, sorted, with their priorities.
+ */
+const publicPages = (routes, docs) => {
+  const content = new Set(docs.map((doc) => trimmed(doc.path)))
+  const pages = new Map()
   for (const route of routes) {
-    const path = String(route).replace(/\/+$/, '') || '/'
-    if (priorityOf(path)) seen.add(path)
+    const path = trimmed(route)
+    const priority = PAGES[path] || (content.has(path) && CONTENT_PRIORITY)
+    if (priority) pages.set(path, priority)
   }
-  return [...seen].sort()
+  return [...pages].sort(([a], [b]) => (a < b ? -1 : 1))
 }
 
 // No <lastmod>: a generate run rewrites every page, so the file time is the build time.
-const urlEntry = (origin, path) =>
+const urlEntry = (origin, [path, priority]) =>
   [
     '  <url>',
     '    <loc>' + escapeXml(origin + path) + '</loc>',
     '    <changefreq>weekly</changefreq>',
-    '    <priority>' + priorityOf(path).toFixed(1) + '</priority>',
+    '    <priority>' + priority.toFixed(1) + '</priority>',
     '  </url>',
   ].join('\n')
 
@@ -51,15 +55,15 @@ const urlEntry = (origin, path) =>
  * Render `/sitemap.xml`.
  *
  * @param {Iterable<string>} routes - The generated route paths.
- * @param {object} options - { origin }.
+ * @param {object} options - { origin, docs }, the documents from readContent().
  * @returns {string} The complete file, ending in a newline.
  */
-function buildSitemap(routes, { origin }) {
+function buildSitemap(routes, { origin, docs = [] }) {
   return (
     [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-      ...publicPaths(routes).map((path) => urlEntry(origin, path)),
+      ...publicPages(routes, docs).map((page) => urlEntry(origin, page)),
       '</urlset>',
     ].join('\n') + '\n'
   )
@@ -89,4 +93,4 @@ function buildRobots({ origin }) {
   )
 }
 
-module.exports = { buildSitemap, buildRobots, publicPaths, priorityOf }
+module.exports = { buildSitemap, buildRobots }

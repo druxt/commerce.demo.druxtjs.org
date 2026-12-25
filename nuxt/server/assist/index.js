@@ -28,6 +28,9 @@ const readJson = (req, limit = 64 * 1024) =>
     })
   })
 
+/** A field of the question, which is text or nothing. */
+const textOf = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '')
+
 /** Who may ask the model: by address a minute, by conversation, by day. */
 const createCaps = ({ perMinute, perConversation, perDay, now }) => {
   const byAddress = new Map()
@@ -63,6 +66,8 @@ const createAssistRoute = ({
   fetch: request = globalThis.fetch,
   now = Date.now,
   limits = {},
+  // Whether a router in front adds the address it saw, as Lagoon's does.
+  proxied = Boolean(process.env.LAGOON_ROUTE),
   log = (m) => process.stdout.write(`assist: ${m}\n`),
 } = {}) => {
   const catalogue = cachedCatalogue(drupalUrl, { fetch: request, now, log })
@@ -73,21 +78,16 @@ const createAssistRoute = ({
     now,
   })
 
-  return async (req, res) => {
-    const reply = (status, body) => {
-      res.statusCode = status
-      res.setHeader('Content-Type', 'application/json; charset=utf-8')
-      res.setHeader('Cache-Control', 'no-store')
-      res.end(JSON.stringify(body))
-    }
+  const answerTo = async (req, reply) => {
     if (req.method !== 'POST') return reply(405, { error: 'method_not_allowed' })
     const data = await readJson(req)
-    const message = String(data.message || '').slice(0, MESSAGE_MAX)
-    const conversation = String(data.conversation || '').slice(0, 64)
+    const message = textOf(data.message, MESSAGE_MAX)
+    const conversation = textOf(data.conversation, 64)
     // Lagoon's router adds the address it saw at the end of X-Forwarded-For,
     // and anything before that is the client's to write. The console passes
-    // the header on as it came. With no proxy in front, the socket's address.
-    const forwarded = String((req.headers || {})['x-forwarded-for'] || '')
+    // the header on as it came. With no router in front the whole header is
+    // the client's, so the socket's address counts.
+    const forwarded = String((proxied && (req.headers || {})['x-forwarded-for']) || '')
       .split(',')
       .map((a) => a.trim())
       .filter(Boolean)
@@ -101,6 +101,22 @@ const createAssistRoute = ({
     if (answer) return reply(200, { ...answer, source: 'model', chips: CHIPS })
     const scripted = match(message, lines)
     return reply(200, { note: scripted.note, picks: scripted.picks, source: 'scripted', bucket: scripted.bucket, chips: CHIPS })
+  }
+
+  return async (req, res) => {
+    const reply = (status, body) => {
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(JSON.stringify(body))
+    }
+    // Nothing waits for this promise, so a rejection would end the process.
+    try {
+      await answerTo(req, reply)
+    } catch (error) {
+      log(`not answered: ${error.message}`)
+      if (!res.headersSent) reply(500, { error: 'not_answered' })
+    }
   }
 }
 

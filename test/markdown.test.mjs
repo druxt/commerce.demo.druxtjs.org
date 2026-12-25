@@ -13,3 +13,25 @@ test('a numeric reference outside Unicode text is left as written', () => {
   assert.ok(md.includes('\u{1F600}'), md)
   assert.ok(md.isWellFormed(), 'no unpaired surrogate in the output')
 })
+
+test('characters Markdown would read are escaped in text, and left alone in code', () => {
+  const md = (html) => htmlToMarkdown(html)
+  assert.equal(md('<p>Type *name* literally.</p>'), 'Type \\*name\\* literally.')
+  assert.equal(
+    md('<p>[gift](https://example.test) &lt;b&gt;</p>'),
+    '\\[gift\\](https://example.test) \\<b>'
+  )
+  assert.equal(md('<p><code>a *b* [c] \\d</code></p>'), '`a *b* [c] \\d`')
+  assert.equal(
+    md('<p>Plain words, 49.99 (new) and-so-on.</p>'),
+    'Plain words, 49.99 (new) and-so-on.'
+  )
+})
+
+test('a paragraph that begins as a list or a heading would stays a paragraph', () => {
+  assert.equal(htmlToMarkdown('<p>1. First</p>'), '1\\. First')
+  assert.equal(htmlToMarkdown('<p>- not a list</p>'), '\\- not a list')
+  assert.equal(htmlToMarkdown('<p># not a heading</p>'), '\\# not a heading')
+  assert.equal(htmlToMarkdown('<ol><li>First</li></ol>'), '1. First')
+  assert.equal(htmlToMarkdown('<p><strong>Bold</strong> start</p>'), '**Bold** start')
+})

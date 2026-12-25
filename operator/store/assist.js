@@ -55,6 +55,12 @@ const stopListening = () => {
 const bearer = (auth) =>
   String((auth.strategy.token && auth.strategy.token.get()) || '').replace(/^Bearer\s+/i, '')
 
+// The rooms of the threads this console claimed.
+const claimed = new Set()
+
+const CLAIM_MS = 10000
+const OFFLINE = 'The live connection is down. Try again in a moment.'
+
 // Questions put to the concierge, so an answer can tell whether it is the latest.
 let asks = 0
 
@@ -77,31 +83,52 @@ export const actions = {
     list()
   },
 
+  // Signed out, or the session ended: nothing of its threads is heard here
+  // after this, and the ones this console had go back to the concierge.
   unfollow({ commit }) {
     stopListening()
-    this.$sockets.leave('assist:new')
+    const sockets = this.$sockets
+    const channels = ['assist:new', ...claimed]
+    claimed.clear()
+    channels.forEach((channel) => sockets.leave(channel))
+    // The hub keeps a socket's rooms while it reconnects, so one that is down
+    // leaves them when it is back.
+    if (!sockets.state.connected) {
+      const off = sockets.on('hello', () => {
+        off()
+        channels.forEach((channel) => sockets.send('leave', channel))
+      })
+    }
     commit('following', '')
     commit('threads', [])
+    commit('select', '')
+    commit('error', '')
   },
 
-  // Claim a thread: join its room, then prove the operator.
+  // Claim a thread: join its room, then prove the operator. A claim sent on a
+  // closed socket is lost, so it has a deadline.
   claim({ commit }, code) {
     const sockets = this.$sockets
     const channel = `assist:${code}`
+    commit('error', '')
     return new Promise((resolve) => {
-      const offOp = sockets.on('operator', (m) => {
-        if (m.channel !== channel) return
+      const done = (won, message) => {
+        clearTimeout(timer)
         offOp()
         offErr()
-        resolve(true)
-      })
-      const offErr = sockets.on('error', (m) => {
-        if (m.channel !== channel) return
-        offOp()
-        offErr()
-        commit('error', m.payload.message)
-        resolve(false)
-      })
+        if (won) claimed.add(channel)
+        else {
+          sockets.leave(channel)
+          commit('error', message)
+        }
+        resolve(won)
+      }
+      const timer = setTimeout(() => done(false, OFFLINE), CLAIM_MS)
+      const offOp = sockets.on('operator', (m) => m.channel === channel && done(true))
+      const offErr = sockets.on(
+        'error',
+        (m) => m.channel === channel && done(false, m.payload.message)
+      )
       sockets.join(channel)
       sockets.send('claim', channel, { token: bearer(this.$auth) })
     })
@@ -113,8 +140,12 @@ export const actions = {
   },
 
   handback({ commit }, code) {
-    this.$sockets.send('handback', `assist:${code}`, {})
-    this.$sockets.leave(`assist:${code}`)
+    const channel = `assist:${code}`
+    // The thread is still this console's until the hub hears of it.
+    if (!this.$sockets.state.connected) return commit('error', OFFLINE)
+    this.$sockets.send('handback', channel, {})
+    this.$sockets.leave(channel)
+    claimed.delete(channel)
     commit('select', '')
   },
 
@@ -126,6 +157,7 @@ export const actions = {
     const code = state.selected
     const ask = ++asks
     commit('asking', true)
+    commit('error', '')
     commit('picks', null)
     try {
       const res = await this.$axios.post(
@@ -143,7 +175,7 @@ export const actions = {
         picks: picks.map((p) => ({ ...p, on: true })),
       })
     } catch (e) {
-      if (ask === asks) commit('error', 'The concierge did not answer.')
+      if (ask === asks && state.selected === code) commit('error', 'The concierge did not answer.')
     } finally {
       if (ask === asks) commit('asking', false)
     }

@@ -10,7 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const failure = async (res) => {
   const body = await res.json().catch(() => ({}))
   const first = (body.errors || [])[0] || {}
-  return new Error(first.detail || first.title || `Drupal answered ${res.status}`)
+  return Object.assign(new Error(first.detail || first.title || `Drupal answered ${res.status}`), { status: res.status })
 }
 
 /**

@@ -11,6 +11,11 @@ const SCRIPTED_DELAY = 400
 // How long a seeded question waits for the hub's replay of the thread.
 const REPLAY_WAIT = 3000
 
+// The conversation being opened, which a question waits for.
+let connecting
+// Goes up with every reset, so an answer knows whether its question still stands.
+let generation = 0
+
 const greeting = () => ({ role: 'bot', text: GREETING, chips: CHIPS, at: 0 })
 
 const fallbackId = () => {
@@ -102,14 +107,26 @@ export const actions = {
   // A seeded question waits for the conversation, so it goes on the thread.
   async openPanel({ commit, state, dispatch }, { seed } = {}) {
     commit('open', seed)
-    if (!state.conversation) await dispatch('connect')
+    if (connecting || !state.conversation) await dispatch('connect')
     if (seed && state.open && state.seed === seed) await dispatch('ask', seed)
+  },
+
+  // One opening at a time, however many ask for it.
+  connect({ dispatch }) {
+    if (!connecting) {
+      const opening = dispatch('openThread').finally(() => {
+        if (connecting === opening) connecting = undefined
+      })
+      connecting = opening
+    }
+    return connecting
   },
 
   // Resolves once the hub has replayed the thread, which replaces what the
   // panel shows, so a question asked after it is not wiped by it.
-  async connect({ commit, state }) {
+  async openThread({ commit, state }) {
     const live = this.$live
+    const opened = generation
     if (!live) return commit('conversation', fallbackId())
     let stop = () => {}
     const replayed = new Promise((resolve) => {
@@ -118,6 +135,7 @@ export const actions = {
     })
     try {
       const code = await live.openConversation(this.$router.currentRoute.fullPath)
+      if (opened !== generation) return
       commit('conversation', code)
       if (!state.listening) {
         state.listening = true
@@ -142,7 +160,7 @@ export const actions = {
       }
       await replayed
     } catch (e) {
-      commit('conversation', fallbackId())
+      if (opened === generation) commit('conversation', fallbackId())
     } finally {
       stop()
     }
@@ -158,6 +176,15 @@ export const actions = {
   async ask({ commit, state, getters, rootState }, message) {
     const text = String(message || '').trim()
     if (!text || state.pending) return
+    const asked = generation
+    // A question asked while the conversation opens goes on the thread after
+    // the replay, which would take it off again.
+    if (connecting) {
+      commit('pending', true)
+      await connecting
+      if (asked !== generation) return
+      commit('pending', false)
+    }
     commit('push', { role: 'user', text })
     const live = this.$live
     const extra = { route: this.$router.currentRoute.fullPath, cartCount: rootState.cart.lines.length }
@@ -181,6 +208,9 @@ export const actions = {
       const wait = SCRIPTED_DELAY - (Date.now() - started)
       if (wait > 0) await new Promise((r) => setTimeout(r, wait))
     }
+    // The conversation was reset: this answers a question that is gone, and
+    // the one being thought about now is another.
+    if (asked !== generation) return
     // A person arrived while the concierge thought: their thread, not its.
     if (state.threadState === 'with_operator') return commit('pending', false)
     commit('push', { role: 'bot', text: answer.note, picks: answer.picks, source: answer.source })
@@ -190,7 +220,11 @@ export const actions = {
 
   // Ask for a person. The session's consoles hear it; without a session
   // there is nobody to hear, and the panel says so instead.
-  talk({ commit }) {
+  async talk({ commit, getters }) {
+    const asked = generation
+    if (connecting) await connecting
+    // They are already here, or the thread this was asked on is gone.
+    if (getters.withOperator || asked !== generation) return
     const live = this.$live
     if (!live || !live.session || !live.thread.code) {
       return commit('push', { role: 'sys', text: 'Our people join during live demos. The concierge has you until then.' })
@@ -215,6 +249,9 @@ export const actions = {
   },
 
   async reset({ commit, dispatch }) {
+    generation += 1
+    // One still opening is for the thread that goes.
+    connecting = undefined
     if (this.$live) this.$live.resetConversation()
     commit('reset')
     await dispatch('connect')

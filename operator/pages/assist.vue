@@ -79,15 +79,16 @@
               </label>
               <p v-if="!picks.picks.length" class="text-13px text-ink-2">Nothing came back.</p>
               <div class="flex gap-2 flex-wrap">
-                <button type="button" class="btn-primary btn-sm" :disabled="!picks.picks.some((p) => p.on)" @click="forward">Forward {{ picks.picks.filter((p) => p.on).length }} picks</button>
+                <button type="button" class="btn-primary btn-sm" :disabled="!connected || !picks.picks.some((p) => p.on)" @click="forward">Forward {{ picks.picks.filter((p) => p.on).length }} picks</button>
                 <button type="button" class="btn-ghost btn-sm" @click="$store.commit('assist/picks', null)">Cancel</button>
               </div>
             </div>
             <textarea v-model="draft" class="field min-h-18 py-2.5 resize-none" :placeholder="picks ? 'Add a line to go with the picks' : `Reply as ${me}`" aria-label="Your reply" />
+            <p v-if="!connected" class="text-13px text-err-3" role="status">The live connection is down. Your reply stays here until it is back.</p>
             <div class="flex gap-2 flex-wrap">
-              <button type="submit" class="btn-primary" :disabled="!draft.trim()">Send</button>
+              <button type="submit" class="btn-primary" :disabled="!connected || !draft.trim()">Send</button>
               <button type="button" class="btn-ghost" :disabled="asking || !draft.trim()" @click="ask">{{ asking ? 'Asking…' : 'Ask the concierge for picks' }}</button>
-              <button type="button" class="btn-ghost ml-auto" @click="handback">Hand back</button>
+              <button type="button" class="btn-ghost ml-auto" :disabled="!connected" @click="handback">Hand back</button>
             </div>
           </form>
         </div>
@@ -105,13 +106,26 @@ export default {
 
   head: () => ({ title: 'Assist' }),
 
-  data: () => ({ draft: '', busy: false, now: Date.now(), timer: null }),
+  data: () => ({ drafts: {}, busy: false, now: Date.now(), timer: null }),
 
   computed: {
     ...mapState('assist', ['selected', 'error', 'picks', 'asking']),
     ...mapGetters('assist', ['waiting', 'claimed', 'others', 'current']),
 
     code: ({ $store }) => $store.state.session.code,
+
+    // What is sent on a closed socket is lost, so nothing is sent on one.
+    connected: ({ $sockets }) => $sockets.state.connected,
+
+    // Each thread keeps its own unsent reply.
+    draft: {
+      get() {
+        return this.drafts[this.selected] || ''
+      },
+      set(text) {
+        this.$set(this.drafts, this.selected, text)
+      },
+    },
 
     me: ({ $auth }) => ($auth.user && ($auth.user.preferred_username || $auth.user.name)) || 'operator',
 
@@ -150,12 +164,15 @@ export default {
     },
     async claim() {
       this.busy = true
-      await this.$store.dispatch('assist/claim', this.selected)
-      this.busy = false
+      try {
+        await this.$store.dispatch('assist/claim', this.selected)
+      } finally {
+        this.busy = false
+      }
     },
     send() {
       const text = this.draft.trim()
-      if (!text) return
+      if (!text || !this.connected) return
       this.$store.dispatch('assist/say', { code: this.selected, text })
       this.draft = ''
     },
@@ -163,6 +180,7 @@ export default {
       this.$store.dispatch('assist/askConcierge', this.draft.trim())
     },
     forward() {
+      if (!this.connected) return
       const picks = this.picks.picks.filter((p) => p.on).map(({ sku, why }) => ({ sku, why }))
       this.$store.dispatch('assist/say', { code: this.selected, text: this.draft.trim() || this.picks.note || 'A few picks for you.', picks })
       this.$store.commit('assist/picks', null)

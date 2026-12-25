@@ -44,3 +44,98 @@ test("an older question's answer leaves the newer one asking", async () => {
   assert.equal(s.state.asking, false)
   assert.equal(s.state.picks.note, 'For B')
 })
+
+test('a failure on one thread does not show on the next one selected', async () => {
+  let fail
+  const s = store(() => new Promise((resolve, reject) => (fail = reject)))
+  s.commit('select', 'AAAAAA')
+  const asked = s.ask('a hat')
+  s.commit('select', 'BBBBBB')
+  fail(new Error('down'))
+  await asked
+  assert.equal(s.state.error, '')
+  assert.equal(s.state.asking, false)
+})
+
+test('a question that works clears the error of the one before', async () => {
+  const s = store(async () => ({ data: { note: '', picks: [] } }))
+  s.commit('select', 'AAAAAA')
+  s.commit('error', 'The concierge did not answer.')
+  await s.ask('a hat')
+  assert.equal(s.state.error, '')
+})
+
+// The console on a socket that only records.
+const console_ = ({ connected = true } = {}) => {
+  const state = initial()
+  const commit = (type, payload) => mutations[type](state, payload)
+  const handlers = []
+  const sent = []
+  const left = []
+  const $sockets = {
+    state: { connected },
+    on: (type, fn) => {
+      const entry = { type, fn }
+      handlers.push(entry)
+      return () => handlers.includes(entry) && handlers.splice(handlers.indexOf(entry), 1)
+    },
+    join() {},
+    leave: (channel) => left.push(channel),
+    send: (type, channel) => sent.push([type, channel]),
+  }
+  const app = { $sockets, $auth: { strategy: { token: { get: () => 'Bearer t' } } } }
+  const run = (action, payload) => actions[action].call(app, { commit, state }, payload)
+  const hear = (type, channel, payload = {}) =>
+    handlers.filter((h) => h.type === type).forEach((h) => h.fn({ type, channel, payload }))
+  return { state, commit, run, hear, sent, left, handlers, $sockets }
+}
+
+test('a claim nobody answers ends, leaves the room and can be tried again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const c = console_()
+  const claim = c.run('claim', 'AAAAAA')
+  t.mock.timers.tick(10000)
+  assert.equal(await claim, false)
+  assert.match(c.state.error, /live connection is down/)
+  assert.deepEqual(c.left, ['assist:AAAAAA'])
+  assert.equal(c.handlers.length, 0)
+  const again = c.run('claim', 'AAAAAA')
+  c.hear('operator', 'assist:AAAAAA')
+  assert.equal(await again, true)
+  assert.equal(c.state.error, '')
+  c.run('unfollow')
+})
+
+test('signing out leaves the list and every claimed thread', async () => {
+  const c = console_()
+  const claim = c.run('claim', 'AAAAAA')
+  c.hear('operator', 'assist:AAAAAA')
+  await claim
+  c.commit('select', 'AAAAAA')
+  c.run('unfollow')
+  assert.deepEqual(c.left, ['assist:new', 'assist:AAAAAA'])
+  assert.equal(c.state.selected, '')
+  assert.deepEqual(c.state.threads, [])
+})
+
+test('signing out on a closed socket leaves the rooms when it is back', () => {
+  const c = console_({ connected: false })
+  c.run('unfollow')
+  assert.deepEqual(c.sent, [])
+  c.hear('hello')
+  assert.deepEqual(c.sent, [['leave', 'assist:new']])
+  c.hear('hello')
+  assert.equal(c.sent.length, 1)
+})
+
+test('a hand back on a closed socket keeps the thread', () => {
+  const c = console_({ connected: false })
+  c.commit('select', 'AAAAAA')
+  c.run('handback', 'AAAAAA')
+  assert.equal(c.state.selected, 'AAAAAA')
+  assert.match(c.state.error, /live connection is down/)
+  c.$sockets.state.connected = true
+  c.run('handback', 'AAAAAA')
+  assert.equal(c.state.selected, '')
+  assert.deepEqual(c.sent, [['handback', 'assist:AAAAAA']])
+})

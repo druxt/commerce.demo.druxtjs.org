@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { address, hold, spare } from './loading.mjs'
+import { address, fetchPage, hold, spare } from './loading.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // The mock's preset: a Commerce Kickstart shop. The extension adds the cart, the
@@ -85,24 +85,25 @@ export const take = (args, long, short) => {
 
 /**
  * Reads what the demo was asked to do from the arguments after the script's
- * name, which are Nuxt's: `dev --port 3000` when there are none.
+ * name, which are Nuxt's: `dev` when there are none.
  *
- * The page is on the port and the host Nuxt is given, port 3000 on localhost
- * when nothing names them.
+ * The page is on the port and the host Nuxt is given. With none given, they
+ * are the ones nuxt.config.js takes: PORT or 3000, and HOST or every address,
+ * so a container's forwarded port reaches it.
  *
  * @param {string[]} argv - The arguments.
- * @param {Record<string, string | undefined>} [env] - The environment, for Nuxt's host.
+ * @param {Record<string, string | undefined>} [env] - The environment, for Nuxt's port and host.
  * @returns {{ given: string[], rest: string[], port: number, host: string, front: boolean }}
  *   `given` is Nuxt's arguments as asked, `rest` is the same without the port
  *   and the host, and `front` is whether the loading page can hold the port:
  *   only for Nuxt's dev command, on a port that is a number.
  */
 export const plan = (argv, env = process.env) => {
-  const given = argv.length ? argv : ['dev', '--port', '3000']
+  const given = argv.length ? argv : ['dev']
   const ported = take(given, '--port', '-p')
   const hosted = take(ported.rest, '--hostname', '-H')
-  const port = Number(ported.value ?? 3000)
-  const host = hosted.value ?? env.NUXT_HOST ?? env.HOST ?? 'localhost'
+  const port = Number(ported.value ?? (env.NUXT_PORT || env.PORT || 3000))
+  const host = hosted.value ?? (env.NUXT_HOST || env.HOST || '0.0.0.0')
   // Nuxt takes arguments that begin with an option as its dev command.
   const dev = given[0] === 'dev' || given[0].startsWith('-')
   return { given, rest: hosted.rest, port, host, front: dev && Number.isInteger(port) }
@@ -215,7 +216,8 @@ export const together = ({ process: host = process } = {}) => {
 export const ready = async ({ url, attempts = 120, wait = 500 } = {}) => {
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      if ((await fetch(url)).ok) return
+      const { status } = await fetchPage(url)
+      if (status >= 200 && status < 300) return
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, wait))
   }
@@ -236,15 +238,10 @@ export const ready = async ({ url, attempts = 120, wait = 500 } = {}) => {
  * @returns {Promise<boolean>} True when both answer.
  */
 export const running = async ({ url, site, name, timeout = 1000 }) => {
-  const ask = (address) =>
-    fetch(address, {
-      headers: { 'X-Holding': 'ask' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeout),
-    })
+  const ask = (address) => fetchPage(address, { headers: { 'X-Holding': 'ask' }, timeout })
   try {
     await ask(url)
-    return (await ask(site)).headers.get('x-demo') === name
+    return (await ask(site)).headers['x-demo'] === name
   } catch {
     return false
   }
@@ -301,11 +298,13 @@ export const main = async (argv, parts = {}) => {
   }
   front?.say('Starting Nuxt...')
   // Nuxt 2's webpack 4 needs the legacy OpenSSL provider on Node 17 and later.
+  // Node 16 does not start when it is given the option.
+  const legacy = Number(process.versions.node.split('.')[0]) > 16
   // On StackBlitz the terminal starts narrow, and Nuxt's log lines are cut to
   // that width for good, so it logs plain lines there, as it does in CI.
   group.add(
     use.run(...use.command('nuxt', nuxtArgs(asked, front ? inner : null)), {
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, '--openssl-legacy-provider']
+      NODE_OPTIONS: [process.env.NODE_OPTIONS, legacy && '--openssl-legacy-provider']
         .filter(Boolean)
         .join(' '),
       // Colour is for Nuxt's badge, which scripts/badge.js shows there.

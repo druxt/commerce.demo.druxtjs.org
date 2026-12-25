@@ -171,9 +171,11 @@ export const retireToken = (order) => {
 // the client still holds this tab's before it asks Drupal anything.
 const carryToken = (druxt) => {
   const token = cartToken()
-  if (token && druxt.axios.defaults.headers.common[TOKEN_HEADER] !== token) {
-    druxt.addHeaders({ [TOKEN_HEADER]: token })
-  }
+  const { common } = druxt.axios.defaults.headers
+  // With no storage there is no token of this tab's own, and the cookie
+  // carries the cart: a room's token must not stay behind.
+  if (!token) delete common[TOKEN_HEADER]
+  else if (common[TOKEN_HEADER] !== token) druxt.addHeaders({ [TOKEN_HEADER]: token })
 }
 
 // commerce_api's cart and checkout routes are custom JSON:API resources. They

@@ -150,6 +150,16 @@ export default {
     cartOpen: ({ $store }) => $store.state.cart.drawer,
   },
 
+  // One dialog at a time: both hold the focus, and one would cover the other.
+  watch: {
+    assistOpen(on) {
+      if (on) this.$store.commit('cart/setDrawer', false)
+    },
+    cartOpen(on) {
+      if (on) this.$store.dispatch('assist/closePanel')
+    },
+  },
+
   // The cart lives in the Drupal session, which only the browser carries.
   mounted() {
     this.$store.dispatch('cart/load')

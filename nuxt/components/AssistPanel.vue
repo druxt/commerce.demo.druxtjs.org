@@ -37,8 +37,8 @@
                 :key="chip"
                 type="button"
                 class="min-h-11 px-3 bg-paper border rounded text-13px inline-flex items-center gap-1.5"
-                :class="chip === 'Talk to a person' ? (canTalk ? 'border-ink font-600' : 'border-line-2 border-dashed text-ink-2 cursor-not-allowed') : 'border-line-2 hover:border-ink'"
-                :disabled="chip === 'Talk to a person' && !canTalk"
+                :class="chip === 'Talk to a person' ? (canTalk && !withOperator ? 'border-ink font-600' : 'border-line-2 border-dashed text-ink-2 cursor-not-allowed') : 'border-line-2 hover:border-ink'"
+                :disabled="chip === 'Talk to a person' && (!canTalk || withOperator)"
                 :title="chip === 'Talk to a person' && !canTalk ? 'Our people join during live demos.' : null"
                 @click="chip === 'Talk to a person' ? talk() : ask(chip)"
               >{{ chip }}</button>
@@ -50,6 +50,7 @@
                 <div class="flex-1 min-w-0">
                   <NuxtLink :to="pick.path" class="block text-13px font-600 leading-tight hover:underline" @click.native="close">{{ pick.title }}</NuxtLink>
                   <p class="text-11px text-ink-2 leading-snug mt-0.5">{{ pick.why }}</p>
+                  <p v-if="failed && failed.sku === pick.sku" class="text-11px text-warn leading-snug mt-0.5" role="alert">{{ failed.error }}</p>
                 </div>
                 <div class="flex flex-col items-end gap-1.25 shrink-0">
                   <span class="font-mono text-13px font-500">{{ pick.price }}</span>
@@ -108,7 +109,7 @@ import { mapState, mapGetters } from 'vuex'
 export default {
   name: 'AssistPanel',
 
-  data: () => ({ draft: '', added: '', busy: false, now: Date.now(), ticker: null }),
+  data: () => ({ draft: '', added: '', failed: null, busy: false, now: Date.now(), ticker: null }),
 
   computed: {
     ...mapState('assist', ['open', 'pending', 'messages', 'picksShown', 'threadState', 'operatorName', 'waitingSince']),
@@ -135,10 +136,12 @@ export default {
       if (on) {
         const opening = (this.opening = {})
         this.opened = document.activeElement
-        await this.$store.dispatch('catalogue/load')
-        // Closed, or closed and opened again, while the catalogue loaded.
-        if (!this.open || this.opening !== opening) return
+        // The picks fill in when the catalogue is there, and a failed read is
+        // tried again at the next opening. The dialog waits for neither.
+        this.$store.dispatch('catalogue/load').catch(() => {})
         await this.$nextTick()
+        // Closed, or closed and opened again, before it was drawn.
+        if (!this.open || this.opening !== opening) return
         this.$refs.input && this.$refs.input.focus()
         document.addEventListener('focusin', this.trap)
         document.addEventListener('keydown', this.onKey)
@@ -204,8 +207,15 @@ export default {
 
     async add(pick) {
       this.busy = true
+      this.failed = null
       await this.$store.dispatch('cart/add', { type: pick.variation.type, id: pick.variation.id, quantity: 1, title: pick.title })
       this.busy = false
+      // The cart keeps a failure as its error, and does not reject.
+      const { error } = this.$store.state.cart
+      if (error) {
+        this.failed = { sku: pick.sku, error }
+        return
+      }
       this.added = pick.sku
       setTimeout(() => (this.added = ''), 1600)
     },

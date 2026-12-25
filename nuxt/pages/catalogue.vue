@@ -61,14 +61,14 @@
         <div class="grid gap-[clamp(12px,1.4vw,18px)] grid-cols-[repeat(auto-fill,minmax(min(100%,160px),1fr))]">
           <ProductCard
             :id="p.id"
-            v-for="p in results"
+            v-for="{ p, variation } in cards"
             :key="p.id"
             :title="p.title"
             :path="p.path"
-            :price="p.price"
+            :price="variation ? variation.price : p.price"
             :image="p.image"
             :category="p.category"
-            :variation="(picks.length && p.variations.find((v) => picks.includes(v.sku))) || p.variations[0]"
+            :variation="variation"
           />
         </div>
 
@@ -153,10 +153,17 @@ export default {
     results() {
       return this.filter()
     },
+
+    // Each result with the variation its card shows and adds: the one the
+    // concierge picked, or the first.
+    cards: ({ results, picks }) =>
+      results.map((p) => ({ p, variation: p.variations.find((v) => picks.includes(v.sku)) || p.variations[0] })),
   },
 
   methods: {
-    // The catalogue narrowed by the search and every group but `except`.
+    // The catalogue narrowed by the search and every group but `except`. A
+    // group's counts say what a click there gives, and a click lets go of the
+    // concierge's picks, so they are left out as well.
     filter(except) {
       const q = this.query.toLowerCase()
       const tests = {
@@ -164,7 +171,7 @@ export default {
         price: (p, v) => (PRICE_BANDS.find((b) => b.key === v) || { test: () => true }).test(p.amount),
         brand: (p, v) => p.brand === v,
       }
-      const picked = this.picks
+      const picked = except ? [] : this.picks
       return this.items.filter((p) =>
         (!q || [p.title, p.category, p.brand, p.sku, ...p.collections].join(' ').toLowerCase().includes(q)) &&
         (!picked.length || p.variations.some((v) => picked.includes(v.sku))) &&

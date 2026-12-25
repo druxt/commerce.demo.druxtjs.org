@@ -6,6 +6,7 @@
  * Pure and side-effect free, so it can be tested without a build.
  */
 
+const { escapeText } = require('./html-to-markdown')
 const { SITE_NAME, SITE_DESCRIPTION } = require('./site')
 
 /** UTM params that mark a click from an assistant. The canonical keeps them out of search. */
@@ -24,7 +25,7 @@ const SECTIONS = [
 
 const withUtm = (url) => url + '?' + UTM
 
-const listItem = (title, url, notes) => '- [' + title + '](' + url + ')' + (notes ? ': ' + notes : '')
+const listItem = (title, url, notes) => '- [' + escapeText(title) + '](' + url + ')' + (notes ? ': ' + notes : '')
 
 /** The note after a product's link names its price before the first line of its description. */
 const notesOf = (doc) => {

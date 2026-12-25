@@ -54,12 +54,29 @@ const websiteGraph = (origin) => ({
 })
 
 /**
+ * Structured data as a script. vue-meta escapes the text of its `json` for
+ * HTML, and nothing decodes that inside a script, so `A & B` would be read as
+ * `A &amp; B`. This is JSON with its `<` written as an escape, so no value can
+ * end the script, and vue-meta puts it in as it is.
+ */
+const ldScript = (hid, graph) => ({
+  hid,
+  type: 'application/ld+json',
+  innerHTML: JSON.stringify(graph).replace(/</g, '\\u003c'),
+})
+
+/**
  * A page's head, as the Umami demo and druxtjs.org write theirs: one
  * description, Open Graph and Twitter cards, a canonical link and the
  * structured data. Components lower in the tree replace these by hid.
  */
 export function seoHead({ origin, path, title, description, image, type = 'website', robots, graphs = [] }) {
   const url = canonicalUrl(origin, path)
+  const scripts = [
+    ldScript('ld-organization', organizationGraph(origin)),
+    ldScript('ld-website', websiteGraph(origin)),
+    ...graphs.map((graph, i) => ldScript(`ld-page-${i}`, graph)),
+  ]
   const heading = title || SITE_TITLE
   const summary = clampDescription(description || SITE_DESCRIPTION)
   const shareImage = absolute(origin, image || SITE_CARD)
@@ -89,11 +106,8 @@ export function seoHead({ origin, path, title, description, image, type = 'websi
       { hid: 'twitter:image', name: 'twitter:image', content: shareImage },
     ],
     link: [{ hid: 'canonical', rel: 'canonical', href: url }],
-    script: [
-      { hid: 'ld-organization', type: 'application/ld+json', json: organizationGraph(origin) },
-      { hid: 'ld-website', type: 'application/ld+json', json: websiteGraph(origin) },
-      ...graphs.map((json, i) => ({ hid: `ld-page-${i}`, type: 'application/ld+json', json })),
-    ],
+    script: scripts,
+    __dangerouslyDisableSanitizersByTagID: Object.fromEntries(scripts.map(({ hid }) => [hid, ['innerHTML']])),
   }
 }
 

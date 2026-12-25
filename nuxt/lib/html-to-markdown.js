@@ -119,12 +119,28 @@ const emphasis = (inner, marker) => {
   return text ? `${before}${marker}${text}${marker}${after}` : inner
 }
 
+/** Text as Markdown shows it, with the characters that mean something escaped. */
+const escapeText = (text) => text.replace(/[\\`*_[\]<]/g, '\\$&')
+
+/** Lines whose first characters would start a heading, a list or a quote. */
+const escapeLineStarts = (text) =>
+  text
+    .replace(/^(#{1,6}(?=\s|$)|[-+](?=\s|$)|>|~{3,}|=+$|-+$)/gm, '\\$1')
+    .replace(/^(\d+)([.)])(?=\s|$)/gm, '$1\\$2')
+
+/** Nodes as the text in them. */
+const textOf = (nodes) =>
+  nodes
+    .map((node) => (typeof node === 'string' ? node.replace(/\s+/g, ' ') : textOf(node.children)))
+    .join('')
+
 /** Nodes as inline Markdown, whitespace collapsed as a browser would. */
 function renderInline(nodes, options) {
   return nodes
     .map((node) => {
-      if (typeof node === 'string') return node.replace(/\s+/g, ' ')
-      const inner = renderInline(node.children, options)
+      if (typeof node === 'string') return escapeText(node.replace(/\s+/g, ' '))
+      // Nothing in a code span is Markdown, a backslash included.
+      const inner = node.tag === 'code' ? textOf(node.children) : renderInline(node.children, options)
       switch (node.tag) {
         case 'strong':
         case 'b':
@@ -193,7 +209,7 @@ function renderBlock(node, options) {
     case 'hr':
       return '***'
     default:
-      return renderInline(node.children, options).trim()
+      return escapeLineStarts(renderInline(node.children, options).trim())
   }
 }
 
@@ -202,7 +218,7 @@ function renderBlocks(nodes, options) {
   const blocks = []
   let run = []
   const flush = () => {
-    blocks.push(renderInline(run, options).trim())
+    blocks.push(escapeLineStarts(renderInline(run, options).trim()))
     run = []
   }
   for (const node of nodes) {
@@ -232,4 +248,4 @@ const htmlToMarkdown = (html, { origin = '', headingOffset = 0 } = {}) =>
     { origin, headingOffset }
   )
 
-module.exports = { htmlToMarkdown, absoluteUrl, linkDestination }
+module.exports = { htmlToMarkdown, escapeText, absoluteUrl, linkDestination }

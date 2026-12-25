@@ -151,6 +151,7 @@ test('the address a request is counted by is the one the router saw, not one the
     fetch,
     now: () => 1000,
     limits: { perMinute: 1 },
+    proxied: true,
     log: () => {},
   })
   const router = '10.0.0.9'
@@ -158,7 +159,7 @@ test('the address a request is counted by is the one the router saw, not one the
   assert.equal((await ask('9.9.9.1, 3.3.3.3')).json().source, 'model')
   assert.equal((await ask('9.9.9.2, 3.3.3.3')).json().source, 'scripted')
   assert.equal((await ask('4.4.4.4')).json().source, 'model')
-  // With no proxy in front, the socket's own address.
+  // With no router in front, the socket's own address, whatever the header says.
   const direct = createAssistRoute({
     drupalUrl: 'http://drupal',
     apiKey: 'k',
@@ -172,7 +173,8 @@ test('the address a request is counted by is the one the router saw, not one the
     'model'
   )
   assert.equal(
-    (await call(direct, { message: 'x' }, { address: '5.5.5.5', forwarded: '' })).json().source,
+    (await call(direct, { message: 'x' }, { address: '5.5.5.5', forwarded: '6.6.6.6' })).json()
+      .source,
     'scripted'
   )
 })
@@ -230,4 +232,37 @@ test('a body of null gets the scripted default answer', async () => {
   const res = await call(route, null)
   assert.equal(res.statusCode, 200)
   assert.equal(res.json().bucket, 'default')
+})
+
+test('a field that is not text asks nothing, and does not end the server', async () => {
+  const route = createAssistRoute({
+    drupalUrl: 'http://drupal',
+    fetch: fetchFor(''),
+    log: () => {},
+  })
+  for (const field of [{ toString: null }, ['a'], 7]) {
+    const res = await call(route, { message: field, conversation: field })
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.json().bucket, 'default')
+  }
+})
+
+test('a request that fails is answered, not left to reject', async () => {
+  const route = createAssistRoute({
+    drupalUrl: 'http://drupal',
+    fetch: fetchFor(''),
+    log: () => {},
+  })
+  const res = response()
+  await route(
+    {
+      method: 'POST',
+      headers: {},
+      on() {
+        throw new Error('broken')
+      },
+    },
+    res
+  )
+  assert.equal(res.statusCode, 500)
 })

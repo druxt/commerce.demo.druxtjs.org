@@ -17,9 +17,13 @@ export default {
   data: () => ({ images: [] }),
 
   async fetch() {
-    const data = (this.value || {}).data
+    const { value } = this
+    this.reading = value
+    const data = (value || {}).data
     const refs = (Array.isArray(data) ? data : [data]).filter((ref) => ref && ref.id)
     const files = await Promise.all(refs.map(({ type, id }) => this.$store.dispatch('druxt/getResource', { type, id })))
+    // The field has another image by now.
+    if (value !== this.value) return
     this.images = refs
       .map((ref, i) => ({
         src: ((((files[i] || {}).data || {}).attributes || {}).uri || {}).url,
@@ -31,7 +35,12 @@ export default {
 
   // A field slot keeps its component when another entity takes the template.
   watch: {
-    value: '$fetch',
+    // Nuxt answers a fetch asked for during another with that one, which reads
+    // the image from before, so the new one is asked for once it is done.
+    async value(value) {
+      await this.$fetch()
+      if (this.reading !== value && this.value === value) await this.$fetch()
+    },
   },
 }
 </script>

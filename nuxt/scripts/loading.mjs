@@ -74,6 +74,30 @@ export const address = ({ host, port }) => {
 }
 
 /**
+ * Asks a server on this machine for a page. Node 16, which .nvmrc names, has
+ * no `fetch`. A redirect is an answer, and is not followed.
+ *
+ * @param {string} url - The address, which is an http one.
+ * @param {object} [options] - How to ask.
+ * @param {Record<string, string>} [options.headers] - Headers to send.
+ * @param {number} [options.timeout] - Milliseconds to wait for the whole answer.
+ * @returns {Promise<{ status: number, headers: import('node:http').IncomingHttpHeaders, body: string }>}
+ *   The answer. It rejects when there is none in time.
+ */
+export const fetchPage = (url, { headers = {}, timeout = 10000 } = {}) =>
+  new Promise((resolve, reject) => {
+    const request = ask(url, { headers, signal: AbortSignal.timeout(timeout) }, (answer) => {
+      let body = ''
+      answer.setEncoding('utf8')
+      answer.on('data', (chunk) => (body += chunk))
+      answer.on('error', reject)
+      answer.on('end', () => resolve({ status: answer.statusCode, headers: answer.headers, body }))
+    })
+    request.on('error', reject)
+    request.end()
+  })
+
+/**
  * Finds a port on this machine that nothing is listening on.
  *
  * @param {number} from - The first port to try.
@@ -184,8 +208,9 @@ export const hold = ({ port, host, inner, name = '', patience = 120000 }) =>
         if (asking) return
         asking = true
         try {
-          const signal = AbortSignal.timeout(60000)
-          const html = await (await fetch(`http://${nuxt.host}:${nuxt.port}/`, { signal })).text()
+          const { body: html } = await fetchPage(`http://${nuxt.host}:${nuxt.port}/`, {
+            timeout: 60000,
+          })
           // Another server on the port is no answer from Nuxt.
           if (/__NUXT__|nuxt_loading_screen/.test(html)) clearTimeout(late)
           if (live || !worthShowing(html)) return
@@ -202,7 +227,8 @@ export const hold = ({ port, host, inner, name = '', patience = 120000 }) =>
       clearInterval(timer)
       clearTimeout(late)
       server.close()
-      server.closeAllConnections()
+      // From Node 18.
+      server.closeAllConnections?.()
     }
     server.once('error', reject)
     server.listen(port, host, () => resolve({ say: (text) => (line = text), watch, close }))

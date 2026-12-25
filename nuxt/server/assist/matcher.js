@@ -120,6 +120,7 @@ const BUCKETS = [
   },
 ]
 
+const NOTHING = 'Nothing here fits that yet. Try the catalogue, or tell me more.'
 const CHIPS = ['A gift under $40', 'Furnishing a dining room', 'Something to read', 'For a kid, outdoors', 'Talk to a person']
 
 /** Whether a word or phrase occurs in the text as a whole word. */
@@ -144,7 +145,10 @@ const match = (message, catalogue = []) => {
   const fallback = BUCKETS[BUCKETS.length - 1]
   if (found && keep(found).length) return { note: found.note, picks: keep(found), bucket: found.key }
   const picks = keep(fallback)
-  return { note: fallback.note, picks: picks.length ? picks : fallback.picks, bucket: 'default' }
+  // With no catalogue to check against, the usual three. A shop that sells
+  // none of them has nothing to pick, so it gets the note for that.
+  if (picks.length || !known.size) return { note: fallback.note, picks: picks.length ? picks : fallback.picks, bucket: 'default' }
+  return { note: NOTHING, picks: [], bucket: 'default' }
 }
 
 module.exports = { match, BUCKETS, CHIPS }

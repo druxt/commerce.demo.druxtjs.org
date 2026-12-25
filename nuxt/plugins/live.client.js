@@ -22,6 +22,8 @@ const THREAD_SECRET = 'druxtAssistKey'
 const CODE = /^[A-Z0-9]{6}$/
 // How long opening or joining a room waits for the socket and the hub's answer.
 const OPEN_MS = 10000
+// How long to wait before asking for a thread the hub could not read.
+const RESUME_MS = 5000
 const offline = () => Object.assign(new Error('The live connection is down. Try again in a moment.'), { offline: true })
 
 // A join is answered with every number there is, and what it leaves out is gone.
@@ -199,6 +201,7 @@ export default (context, inject) => {
   // The key the hub gave with the code: it makes this tab the visitor. Kept
   // out of the observable, so nothing renders it.
   let threadKey = ''
+  let resuming
   const resume = () => {
     if (thread.code && threadKey) $sockets.send('resume', threadChannel(), { key: threadKey })
   }
@@ -250,6 +253,12 @@ export default (context, inject) => {
       forget()
       thread.turns = []
       thread.state = 'concierge'
+    }
+    // Drupal is away and the hub could not read the thread: ask again, and
+    // keep the key for when it can.
+    if (thread.code && m.channel === threadChannel() && /cannot be read/.test(m.payload.message)) {
+      clearTimeout(resuming)
+      resuming = setTimeout(resume, RESUME_MS)
     }
   })
 
@@ -315,11 +324,20 @@ export default (context, inject) => {
         return Promise.resolve(kept)
       }
       return new Promise((resolve, reject) => {
+        const ask = () => $sockets.send('open', 'assist:new', { session, route })
         const done = () => {
+          clearTimeout(timer)
+          offHello()
           offCode()
           offError()
           $sockets.leave('assist:new')
         }
+        const timer = setTimeout(() => {
+          done()
+          reject(offline())
+        }, OPEN_MS)
+        // What is sent on a closed socket is lost, so a new connection asks.
+        const offHello = $sockets.on('hello', ask)
         const offCode = $sockets.on('conversation', (m) => {
           if (m.channel !== 'assist:new') return
           done()
@@ -339,7 +357,7 @@ export default (context, inject) => {
           reject(new Error(m.payload.message))
         })
         $sockets.join('assist:new')
-        $sockets.send('open', 'assist:new', { session, route })
+        ask()
       })
     },
 

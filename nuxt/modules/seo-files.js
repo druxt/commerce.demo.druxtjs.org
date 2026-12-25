@@ -55,7 +55,7 @@ export default function () {
 
     const files = {
       'robots.txt': buildRobots({ origin }),
-      'sitemap.xml': buildSitemap(routes, { origin }),
+      'sitemap.xml': buildSitemap(routes, { origin, docs }),
       'llms.txt': buildLlmsTxt(docs, { origin }),
       'llms-full.txt': buildLlmsFullTxt(docs, { origin }),
     }

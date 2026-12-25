@@ -40,6 +40,10 @@ test('a pick the catalogue lacks is dropped, and an empty bucket falls to the de
   assert.equal(books.bucket, 'default')
   // With no catalogue at all the default still answers.
   assert.equal(match('anything', []).picks.length, 3)
+  // A shop with none of the usual three gets no pick it does not sell.
+  const candle = match('zxqv', [{ sku: 'candle4' }])
+  assert.deepEqual(candle.picks, [])
+  assert.ok(!/three/.test(candle.note))
 })
 
 test('the chips are five and the last asks for a person', () => {

@@ -112,12 +112,20 @@ describe('sitemap.xml', () => {
     '/blog/lifestyle/thoughtful-gift-ideas',
     '/products',
     '/products/black-headphones',
+    '/gifts/mug/',
+    '/products/renamed',
     '/cart',
     '/checkout',
     '/order/12',
     '/druxt/node/preview',
   ]
-  const xml = sitemap.buildSitemap(routes, { origin })
+  // Drupal's paths, which need not begin as the shop's own do.
+  const docs = [
+    { path: '/products/black-headphones' },
+    { path: '/blog/lifestyle/thoughtful-gift-ideas' },
+    { path: '/gifts/mug' },
+  ]
+  const xml = sitemap.buildSitemap(routes, { origin, docs })
 
   it('lists the home, the listings, products and posts', () => {
     for (const path of [
@@ -126,21 +134,31 @@ describe('sitemap.xml', () => {
       '/blog',
       '/blog/lifestyle/thoughtful-gift-ideas',
       '/products/black-headphones',
+      '/gifts/mug',
     ]) {
       assert.ok(xml.includes(`<loc>${origin}${path}</loc>`), path)
     }
   })
 
   it('leaves out carts, orders, previews and redirects', () => {
-    for (const path of ['/cart', '/checkout', '/order/', '/druxt/', '/products<']) {
+    for (const path of [
+      '/cart',
+      '/checkout',
+      '/order/',
+      '/druxt/',
+      '/products<',
+      '/products/renamed',
+    ]) {
       assert.ok(!xml.includes(`${origin}${path}`), path)
     }
   })
 
   it('ranks the home first and content above listings', () => {
-    assert.equal(sitemap.priorityOf('/'), 1)
-    assert.equal(sitemap.priorityOf('/products/black-headphones'), 0.8)
-    assert.equal(sitemap.priorityOf('/catalogue'), 0.6)
+    const priority = (path) =>
+      Number(xml.split(`<loc>${origin}${path}</loc>`)[1].match(/<priority>([\d.]+)</)[1])
+    assert.equal(priority('/'), 1)
+    assert.equal(priority('/gifts/mug'), 0.8)
+    assert.equal(priority('/catalogue'), 0.6)
   })
 })
 
@@ -204,6 +222,14 @@ describe('llms.txt', () => {
     assert.ok(text.includes('## Blog'))
     assert.ok(text.includes('- [DruxtJS](https://druxtjs.org)'))
     assert.ok(text.includes(`## Optional\n\n- [Full text](${origin}/llms-full.txt)`))
+  })
+})
+
+describe('a title in llms.txt', () => {
+  it('stays inside its link when it has a bracket', () => {
+    const doc = { kind: 'product', title: 'Size ] L', path: '/products/l', variations: [] }
+    const text = llms.buildLlmsTxt([doc], { origin })
+    assert.ok(text.includes('- [Size \\] L](' + origin + '/products/l?'), text)
   })
 })
 
