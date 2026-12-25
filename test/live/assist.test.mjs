@@ -159,6 +159,14 @@ test('the address a request is counted by is the one the router saw, not one the
   assert.equal((await ask('9.9.9.1, 3.3.3.3')).json().source, 'model')
   assert.equal((await ask('9.9.9.2, 3.3.3.3')).json().source, 'scripted')
   assert.equal((await ask('4.4.4.4')).json().source, 'model')
+  // A public address did not come through the router, so its header is its own claim.
+  const past = (address, forwarded) => call(route, { message: 'x' }, { address, forwarded })
+  assert.equal((await past('8.8.8.8', '7.7.7.1')).json().source, 'model')
+  assert.equal((await past('8.8.8.8', '7.7.7.2')).json().source, 'scripted')
+  assert.equal((await past('2001:db8::1', '7.7.7.3')).json().source, 'model')
+  assert.equal((await past('2001:db8::1', '7.7.7.4')).json().source, 'scripted')
+  assert.equal((await past('::ffff:10.0.0.9', '7.7.7.5')).json().source, 'model')
+  assert.equal((await past('::ffff:10.0.0.9', '7.7.7.6')).json().source, 'model')
   // With no router in front, the socket's own address, whatever the header says.
   const direct = createAssistRoute({
     drupalUrl: 'http://drupal',

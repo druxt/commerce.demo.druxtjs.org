@@ -31,6 +31,24 @@ const readJson = (req, limit = 64 * 1024) =>
 /** A field of the question, which is text or nothing. */
 const textOf = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '')
 
+/**
+ * Whether an address is on a private network, where a router in front is: the
+ * private, shared, loopback and link-local ranges, in either version of IP.
+ */
+const isPrivate = (address) => {
+  const a = String(address || '').toLowerCase().replace(/^::ffff:/, '')
+  if (a.includes(':')) return a === '::1' || /^f[cd]|^fe[89ab]/.test(a)
+  const [first, second] = a.split('.').map(Number)
+  return (
+    first === 10 ||
+    first === 127 ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168) ||
+    (first === 169 && second === 254) ||
+    (first === 100 && second >= 64 && second <= 127)
+  )
+}
+
 /** Who may ask the model: by address a minute, by conversation, by day. */
 const createCaps = ({ perMinute, perConversation, perDay, now }) => {
   const byAddress = new Map()
@@ -86,12 +104,14 @@ const createAssistRoute = ({
     // Lagoon's router adds the address it saw at the end of X-Forwarded-For,
     // and anything before that is the client's to write. The console passes
     // the header on as it came. With no router in front the whole header is
-    // the client's, so the socket's address counts.
-    const forwarded = String((proxied && (req.headers || {})['x-forwarded-for']) || '')
+    // the client's, so the socket's address counts. So it does for a request
+    // from a public address, which did not come through the router.
+    const peer = String(req.socket?.remoteAddress || '')
+    const forwarded = String((proxied && isPrivate(peer) && (req.headers || {})['x-forwarded-for']) || '')
       .split(',')
       .map((a) => a.trim())
       .filter(Boolean)
-    const address = forwarded.length ? forwarded[forwarded.length - 1] : String(req.socket?.remoteAddress || '')
+    const address = forwarded.length ? forwarded[forwarded.length - 1] : peer
     const lines = await catalogue()
 
     let answer = null

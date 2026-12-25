@@ -171,6 +171,7 @@ export default {
     document.removeEventListener('focusin', this.trap)
     document.removeEventListener('keydown', this.onKey)
     clearInterval(this.ticker)
+    clearTimeout(this.adding)
   },
 
   methods: {
@@ -208,6 +209,8 @@ export default {
     async add(pick) {
       this.busy = true
       this.failed = null
+      this.added = ''
+      clearTimeout(this.adding)
       await this.$store.dispatch('cart/add', { type: pick.variation.type, id: pick.variation.id, quantity: 1, title: pick.title })
       this.busy = false
       // The cart keeps a failure as its error, and does not reject.
@@ -217,7 +220,7 @@ export default {
         return
       }
       this.added = pick.sku
-      setTimeout(() => (this.added = ''), 1600)
+      this.adding = setTimeout(() => (this.added = ''), 1600)
     },
 
     show(picks) {

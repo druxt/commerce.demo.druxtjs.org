@@ -18,6 +18,7 @@ const panel = async () => {
   const posts = []
   const listeners = []
   const turns = []
+  const refs = []
   const live = {
     session: 'SESS22',
     thread: { code: '' },
@@ -31,7 +32,10 @@ const panel = async () => {
       return wait.promise
     },
     resetConversation: () => (live.thread.code = ''),
-    turn: (author, text) => turns.push([author, text]),
+    turn: (author, text, picks, extra) => {
+      turns.push([author, text])
+      refs.push(extra.ref)
+    },
     wait: () => turns.push(['wait']),
   }
   const app = {
@@ -60,19 +64,25 @@ const panel = async () => {
     store.actions[type].call(app, { state, commit, dispatch, getters, rootState }, payload)
   const rootState = { cart: { lines: [] }, catalogue: { items: [] } }
   // The hub gives the code, then replays the thread.
-  const opened = async (n = opening.length - 1, code = `CODE${n}`) => {
+  const given = async (n = opening.length - 1, code = `CODE${n}`) => {
     live.thread.code = code
     opening[n].resolve(code)
     await settle()
-    for (const fn of [...listeners]) fn('thread', { turns: [], state: 'concierge' })
+  }
+  const hears = async (type, payload) => {
+    for (const fn of [...listeners]) fn(type, payload)
     await settle()
+  }
+  const opened = async (n, code) => {
+    await given(n, code)
+    await hears('thread', { turns: [], state: 'concierge' })
   }
   const said = () =>
     state.messages
       .filter((m) => m.role !== 'sys')
       .map((m) => m.text)
       .slice(1)
-  return { state, commit, dispatch, live, opening, opened, posts, turns, said }
+  return { state, commit, dispatch, live, opening, given, hears, opened, posts, turns, refs, said }
 }
 
 test('a question asked while the conversation opens goes on the thread, after the replay', async () => {
@@ -92,6 +102,52 @@ test('a question asked while the conversation opens goes on the thread, after th
   await asked
   assert.deepEqual(p.said(), ['A gift', 'A candle.'])
   assert.equal(p.state.pending, false)
+})
+
+test('the wait for the replay starts when the conversation is open, however long that took', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const p = await panel()
+  const open = p.dispatch('openPanel')
+  await settle()
+  const asked = p.dispatch('ask', 'A gift')
+  t.mock.timers.tick(9000)
+  await p.given()
+  assert.deepEqual(p.turns, [])
+  t.mock.timers.tick(2900)
+  await settle()
+  assert.deepEqual(p.turns, [])
+  await p.hears('thread', { turns: [], state: 'concierge' })
+  await open
+  await settle()
+  assert.deepEqual(p.said(), ['A gift'])
+  p.posts[0].answer('A candle.')
+  await asked
+})
+
+test('a replay that comes after the question was sent does not take it off the panel', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const p = await panel()
+  const open = p.dispatch('openPanel')
+  await settle()
+  const asked = p.dispatch('ask', 'A gift')
+  await p.given()
+  t.mock.timers.tick(3000)
+  await open
+  await settle()
+  assert.deepEqual(p.turns, [['visitor', 'A gift']])
+  const before = { author: 'visitor', body: 'Earlier', at: 1 }
+  await p.hears('thread', { turns: [before], state: 'concierge' })
+  assert.deepEqual(p.said(), ['Earlier', 'A gift'])
+  // The hub has it now, so the next replay shows it once.
+  const turn = { author: 'visitor', body: 'A gift', at: 2, ref: p.refs[0] }
+  await p.hears('thread', { turns: [before, turn], state: 'concierge' })
+  assert.deepEqual(p.said(), ['Earlier', 'A gift'])
+  p.posts[0].answer('A candle.')
+  await asked
+  // Once the hub has echoed the answer, the record alone counts.
+  await p.hears('turn', { author: 'concierge', body: 'A candle.', at: 3, ref: p.refs[1] })
+  await p.hears('thread', { turns: [before, turn], state: 'concierge' })
+  assert.deepEqual(p.said(), ['Earlier', 'A gift'])
 })
 
 test('an answer to a question from before a reset is dropped', async () => {

@@ -8,13 +8,16 @@ const GREETING =
   'I know every product in the store. Tell me who it is for or what it needs to do, and I will narrow it down. Ask for a person any time.'
 const CHIPS = ['A gift under $40', 'Furnishing a dining room', 'Something to read', 'For a kid, outdoors', 'Talk to a person']
 const SCRIPTED_DELAY = 400
-// How long a seeded question waits for the hub's replay of the thread.
+// How long a question waits for the hub's replay once the conversation is open.
 const REPLAY_WAIT = 3000
 
 // The conversation being opened, which a question waits for.
 let connecting
 // Goes up with every reset, so an answer knows whether its question still stands.
 let generation = 0
+
+/** A name for a turn this tab sends, which the hub gives back with it. */
+const turnRef = () => Math.random().toString(36).slice(2) + Date.now().toString(36)
 
 const greeting = () => ({ role: 'bot', text: GREETING, chips: CHIPS, at: 0 })
 
@@ -77,11 +80,19 @@ export const mutations = {
   push(state, message) {
     state.messages = [...state.messages, { at: Date.now(), ...message }]
   },
+  // The hub's record, then what this tab sent that the record does not have
+  // yet: a replay that comes late does not take a question off the panel.
   thread(state, { turns, threadState, operatorName, waitingSince }) {
-    state.messages = [greeting(), ...turns.map(fromTurn)]
+    const has = new Set(turns.map((turn) => turn.ref).filter(Boolean))
+    const unheard = state.messages.filter((m) => m.unheard && !has.has(m.unheard))
+    state.messages = [greeting(), ...turns.map(fromTurn), ...unheard]
     state.threadState = threadState
     state.operatorName = operatorName || ''
     state.waitingSince = threadState === 'waiting' ? waitingSince || Date.now() : 0
+  },
+  // The hub has a turn this tab sent.
+  heard(state, ref) {
+    state.messages = state.messages.map((m) => (m.unheard === ref ? { ...m, unheard: '' } : m))
   },
   threadState(state, { threadState, operatorName }) {
     state.threadState = threadState
@@ -129,13 +140,15 @@ export const actions = {
     const opened = generation
     if (!live) return commit('conversation', fallbackId())
     let stop = () => {}
+    let replayBy
     const replayed = new Promise((resolve) => {
       stop = live.onThread((type) => type === 'thread' && resolve())
-      setTimeout(resolve, REPLAY_WAIT)
+      replayBy = () => setTimeout(resolve, REPLAY_WAIT)
     })
     try {
       const code = await live.openConversation(this.$router.currentRoute.fullPath)
       if (opened !== generation) return
+      replayBy()
       commit('conversation', code)
       if (!state.listening) {
         state.listening = true
@@ -143,6 +156,7 @@ export const actions = {
           if (type === 'thread') commit('thread', { turns: payload.turns || [], threadState: payload.state, operatorName: payload.operatorName, waitingSince: payload.waitingSince })
           // This tab shows the visitor's and the concierge's turns as it sends
           // them, and the hub echoes them back. Only the operator's are new here.
+          if (type === 'turn' && payload.ref) commit('heard', payload.ref)
           if (type === 'turn' && payload.author === 'operator') {
             commit('push', fromTurn(payload))
             commit('pending', false)
@@ -185,10 +199,14 @@ export const actions = {
       if (asked !== generation) return
       commit('pending', false)
     }
-    commit('push', { role: 'user', text })
     const live = this.$live
-    const extra = { route: this.$router.currentRoute.fullPath, cartCount: rootState.cart.lines.length }
-    if (live && live.thread.code) live.turn('visitor', text, undefined, extra)
+    // Shown as it is sent. Without a thread there is no hub to hear it.
+    const say = (message, author, picks, extra) => {
+      const ref = live && live.thread.code ? turnRef() : ''
+      commit('push', { ...message, unheard: ref })
+      if (ref) live.turn(author, message.text, picks, { ...extra, ref })
+    }
+    say({ role: 'user', text }, 'visitor', undefined, { route: this.$router.currentRoute.fullPath, cartCount: rootState.cart.lines.length })
     if (getters.withOperator) return
     commit('pending', true)
     const started = Date.now()
@@ -213,8 +231,7 @@ export const actions = {
     if (asked !== generation) return
     // A person arrived while the concierge thought: their thread, not its.
     if (state.threadState === 'with_operator') return commit('pending', false)
-    commit('push', { role: 'bot', text: answer.note, picks: answer.picks, source: answer.source })
-    if (live && live.thread.code) live.turn('concierge', answer.note, answer.picks)
+    say({ role: 'bot', text: answer.note, picks: answer.picks, source: answer.source }, 'concierge', answer.picks)
     commit('pending', false)
   },
 
@@ -229,10 +246,13 @@ export const actions = {
     if (!live || !live.session || !live.thread.code) {
       return commit('push', { role: 'sys', text: 'Our people join during live demos. The concierge has you until then.' })
     }
-    commit('push', { role: 'user', text: 'Can I talk to a person?' })
-    live.turn('visitor', 'Can I talk to a person?')
-    commit('push', { role: 'bot', text: 'Asking the operator. They get this thread as it is, with what you asked.' })
-    live.turn('concierge', 'Asking the operator. They get this thread as it is, with what you asked.')
+    const say = (role, author, text) => {
+      const ref = turnRef()
+      commit('push', { role, text, unheard: ref })
+      live.turn(author, text, undefined, { ref })
+    }
+    say('user', 'visitor', 'Can I talk to a person?')
+    say('bot', 'concierge', 'Asking the operator. They get this thread as it is, with what you asked.')
     live.wait()
     commit('threadState', { threadState: 'waiting' })
   },

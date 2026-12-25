@@ -491,6 +491,56 @@ test('threads nobody is in are let go of, the oldest first, and the ones in use 
   assert.deepEqual(kept, [codes[1], codes[2], codes[3]].sort())
 })
 
+test('a thread Drupal does not have in full stays until it does, however long that takes', async () => {
+  let n = 0
+  const rand = () => (((n * 7 + Math.floor(n++ / 6)) % 32) + 0.5) / 32
+  const drupal = awayDrupal()
+  const s = setup(drupal, { idleMax: 0, retryMs: 0, rand })
+  const codes = []
+  for (const id of ['a', 'b']) {
+    const v = client(id)
+    s.hub.sent.length = 0
+    codes.push(await open(s, v))
+    await say(s, codes.at(-1), v, `From ${id}`)
+    await s.hub.exit(s.handler, `assist:${codes.at(-1)}`, v)
+  }
+  const [first] = s.handler.threads.values()
+  await until(() => first.failures > 25)
+  assert.ok(first.failures > 25)
+  assert.deepEqual([...s.handler.threads.keys()], codes)
+  drupal.away = false
+  await until(() => s.handler.threads.size === 0)
+  assert.equal(s.handler.threads.size, 0)
+  const bodies = drupal.taken().map((d) => d.attributes.field_body)
+  assert.deepEqual(bodies.filter(Boolean).sort(), ['From a', 'From b'])
+})
+
+test('the threads Drupal does not have are held up to a number, the oldest let go of first', async () => {
+  let n = 0
+  const rand = () => (((n * 7 + Math.floor(n++ / 6)) % 32) + 0.5) / 32
+  const s = setup(awayDrupal(), { owedMax: 1, retryMs: 5, rand })
+  const codes = []
+  for (const id of ['a', 'b', 'c']) {
+    const v = client(id)
+    s.hub.sent.length = 0
+    codes.push(await open(s, v))
+    if (id !== 'c') await s.hub.exit(s.handler, `assist:${codes.at(-1)}`, v)
+  }
+  assert.deepEqual([...s.handler.threads.keys()].sort(), [codes[1], codes[2]].sort())
+})
+
+test('a turn comes back with the name its sender gave it', async () => {
+  const s = setup(drupalStub())
+  const v = client('v')
+  const code = await open(s, v)
+  await s.handler.message(s.hub, `assist:${code}`, v, 'turn', {
+    author: 'visitor',
+    text: 'Hi',
+    ref: 'r1',
+  })
+  assert.equal(s.handler.threads.get(code).turns[0].ref, 'r1')
+})
+
 test('a thread Drupal cannot be asked about is not called ended', async () => {
   const drupal = drupalStub()
   drupal.get = async () => {

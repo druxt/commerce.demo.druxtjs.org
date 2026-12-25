@@ -29,11 +29,15 @@ const BODY_MAX = 2000
 const TURNS_MAX = 200
 // Threads nobody is in that stay in memory. Drupal has the rest.
 const IDLE_MAX = 200
-// A write Drupal did not take is tried again, a little later each time.
+// Threads nobody is in that Drupal does not have in full. They stay for as
+// long as it is away, up to a number the hub's memory can hold.
+const OWED_MAX = 1000
+// A write Drupal did not take is tried again until it does, a little later
+// each time and then every five minutes.
 const RETRY_MS = 5000
-const RETRIES = 20
+const RETRY_MAX = 5 * 60 * 1000
 
-const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, idleMax = IDLE_MAX, retryMs = RETRY_MS, log = () => {} } = {}) => {
+const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, idleMax = IDLE_MAX, owedMax = OWED_MAX, retryMs = RETRY_MS, log = () => {} } = {}) => {
   if (!secret) throw new Error('assist: a secret signs the visitor keys')
   const threads = new Map()
   const recovering = new Map()
@@ -134,11 +138,11 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
         })
         t.unsaved.shift()
       }
+      if (t.failures) log(`conversation ${t.code}: written`)
       t.failures = 0
     } catch (error) {
       t.failures += 1
       if (t.failures === 1) log(`conversation ${t.code}: not written yet: ${error.message}`)
-      if (t.failures === RETRIES + 1) log(`conversation ${t.code}: not written, and not tried again: ${error.message}`)
     }
   }
 
@@ -150,8 +154,9 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
       t.saving = write(t).then(() => {
         t.saving = null
         if (!t.failures) return t.unsaved.length ? save(t) : prune()
-        if (t.failures > RETRIES) return prune()
-        t.retry = setTimeout(() => save(t), retryMs * t.failures)
+        prune()
+        if (threads.get(t.code) !== t) return
+        t.retry = setTimeout(() => save(t), Math.min(retryMs * t.failures, RETRY_MAX))
         // A hub that stops does not wait for it.
         if (t.retry.unref) t.retry.unref()
       })
@@ -159,20 +164,28 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
     return t.saving
   }
 
+  // A replay shows the latest turns, so the oldest past that number are not owed.
   const persistTurn = (t, turn) => {
     t.unsaved.push({ ...turn, id: randomUUID() })
     if (t.unsaved.length > TURNS_MAX) t.unsaved.shift()
     return save(t)
   }
 
-  // A thread somebody is in, that waits for a person on an open session, or
-  // that Drupal does not have in full yet.
-  const inUse = (t) => t.visitor || t.operator || t.saving || t.retry || (t.state === 'waiting' && registry.get(t.session))
+  // A thread somebody is in, or that waits for a person on an open session.
+  const inUse = (t) => t.visitor || t.operator || (t.state === 'waiting' && registry.get(t.session))
+  // One Drupal does not have in full yet.
+  const owed = (t) => !t.id || t.unsaved.length > 0
 
-  /** Let go of the threads left longest ago. Drupal brings one back. */
+  /** Let go of the threads left longest ago. Drupal brings a written one back. */
   const prune = () => {
     const idle = [...threads.values()].filter((t) => !inUse(t))
-    for (const t of idle.slice(0, Math.max(0, idle.length - idleMax))) threads.delete(t.code)
+    const oldest = (list, max) => list.slice(0, Math.max(0, list.length - max))
+    for (const t of oldest(idle.filter((x) => !owed(x)), idleMax)) threads.delete(t.code)
+    for (const t of oldest(idle.filter(owed), owedMax)) {
+      clearTimeout(t.retry)
+      threads.delete(t.code)
+      log(`conversation ${t.code}: let go of before Drupal had it`)
+    }
   }
 
   /** The thread goes back to the concierge. */
@@ -378,7 +391,9 @@ const assistHandler = ({ drupal, drupalUrl, accountOf, registry, rand, secret, i
           ? payload.picks.slice(0, 4).map((p) => ({ sku: String(p.sku || '').slice(0, 80), why: String(p.why || '').slice(0, 120) }))
           : undefined
         if (!body && !(picks && picks.length)) return
-        const turn = { author, body, picks, at: Date.now(), by: author === 'operator' ? t.operatorName : '' }
+        // The sender's own name for the turn, so its panel knows it in a replay.
+        const ref = typeof payload.ref === 'string' ? payload.ref.slice(0, 40) : undefined
+        const turn = { author, body, picks, at: Date.now(), by: author === 'operator' ? t.operatorName : '', ref }
         t.turns.push(turn)
         if (t.turns.length > TURNS_MAX) t.turns.shift()
         if (payload.route) t.route = String(payload.route).slice(0, 200)
