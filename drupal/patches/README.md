@@ -80,3 +80,17 @@ The 2022 patch's own test additions are carried where they applied, but
 `composer-exit-on-patch-failure` is set to `true` alongside this, because
 `cweagans/composer-patches` 1.x otherwise reports "Could not apply patch!
 Skipping" and continues, leaving a half-patched tree that looks installed.
+
+## `recipe-installer-kit-drupal-11.5.patch`
+
+From Drupal 11.5, `install_profile_modules()` applies the recipes that an install
+profile names under `recipes`. Recipe Installer Kit already used that key
+for a map of its own, which Commerce Kickstart's profile fills in. Core reads the
+map as a list of paths, and the install stops with a `TypeError` in
+`Recipe::createFromDirectory()`.
+
+The patch hides the kit's map while core's function runs, then puts it back. The
+kit applies the recipes itself, as before.
+
+The kit's development branch makes the same call, and its latest release is
+1.0.4. The project had no merge request for it on 23 December 2026.
