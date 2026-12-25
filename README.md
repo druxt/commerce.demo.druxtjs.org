@@ -10,11 +10,6 @@ This repository provides:
 - Nuxt 2
 - DruxtSite
 
-The repository is
-[druxt/commerce.demo.druxtjs.org](https://github.com/druxt/commerce.demo.druxtjs.org).
-It has not been renamed to match the starterkit yet, so the clone URL
-below reads differently from the directory it creates.
-
 ## Getting started
 
 Requires [Node 16](.nvmrc) and one of:
@@ -35,8 +30,8 @@ On Windows, use the dev container, WSL2, or a container backend - see
 1. Clone the repository, then from the repository root:
 
    ```bash
-   git clone https://github.com/druxt/commerce.demo.druxtjs.org.git quickstart-druxt-commerce
-   cd quickstart-druxt-commerce
+   git clone https://github.com/druxt/druxt-example-commerce.git
+   cd druxt-example-commerce
    npm install
    ```
 
@@ -156,10 +151,10 @@ Any of these work instead, with no changes to the repository:
 through `drupal/.devtools` (PHP built-in server + SQLite) - no
 Docker-in-Docker needed.
 
-| Tool                        | How                                                                                                                                                                    |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| VS Code                     | Clone, open the folder, run **Dev Containers: Reopen in Container**                                                                                                    |
-| [DevPod](https://devpod.sh) | `devpod up https://github.com/druxt/commerce.demo.druxtjs.org --id quickstart-druxt-commerce` (CLI), or add the same URL as a workspace source in DevPod's desktop app |
+| Tool                        | How                                                                                                                                                              |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VS Code                     | Clone, open the folder, run **Dev Containers: Reopen in Container**                                                                                              |
+| [DevPod](https://devpod.sh) | `devpod up https://github.com/druxt/druxt-example-commerce --id druxt-example-commerce` (CLI), or add the same URL as a workspace source in DevPod's desktop app |
 
 First open runs `npm install` at the repository root, which triggers
 the same full setup pipeline as above: frontend dependencies,

@@ -20,6 +20,7 @@ const { attachSockets, purgeHandler } = require('@druxt-contrib/sockets/server')
 const { previewRoute } = require('../lib/site')
 const liveHandlers = require('./live/handlers')
 const { nameFor } = require('./live/names')
+const { createAssistRoute } = require('./assist')
 const { createDrupalProxy, isDrupalPath, waitForDrupal } = require('./drupal')
 const { createStartingHandler } = require('./starting')
 
@@ -267,17 +268,25 @@ const regenerate = (req, res) => {
   res.end()
 }
 
+const LLMS_LINK = [
+  '</llms.txt>; rel="describedby"; type="text/markdown"',
+  '</llms-full.txt>; rel="describedby"; type="text/markdown"',
+].join(', ')
+
 const drupal = createDrupalProxy(drupalUrl)
 
 // The live socket on /_live, with the storefront's own channels, and the
 // endpoint Drupal's purger posts invalidated tags to. No secret, no endpoint.
 const live = liveHandlers({ drupalUrl, log })
+// The concierge: the model key stays here, the picks are checked here.
+const assist = createAssistRoute({ drupalUrl })
 const liveSecret = env.DRUXT_SOCKETS_SECRET || ''
 let sockets = null
 let purge = null
 
 const server = http.createServer((req, res) => {
   if (purge && req.url.split('?')[0] === '/_live/purge') return purge(req, res)
+  if (req.url.split('?')[0] === '/_assist') return assist(req, res)
   if (isDrupalPath(req.url)) return drupal(req, res)
   if (req.url === '/_regenerate') return regenerate(req, res)
   // Once a build serves, the starting page's status poll must fail, so the
@@ -286,6 +295,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(404)
     return res.end()
   }
+  // llms.txt discovery (https://llmstxt.org): every response the storefront
+  // serves points at the index and the full text, for a client that never
+  // reads the page's own <link>.
+  res.setHeader('Link', LLMS_LINK)
   return (distDir ? serveStatic : starting)(req, res)
 })
 

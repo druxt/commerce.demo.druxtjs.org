@@ -1,0 +1,4 @@
+{
+  "installDependencies": false,
+  "startCommand": "cd nuxt && npm install --no-audit --no-fund && npm run dev:mock"
+}

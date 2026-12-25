@@ -88,6 +88,7 @@ const shop = (answer) => {
     error: (error) => {
       throw error
     },
+    get: (url) => $druxt.axios.request({ url, method: 'GET' }),
     axios: {
       defaults: { headers: { common } },
       request: async ({ url, method, headers, validateStatus }) => {
@@ -216,6 +217,8 @@ test('a cart read before a room was left does not replace the one read after', a
   const $druxt = {
     options: { endpoint: '/jsonapi' },
     addHeaders() {},
+    get: ask,
+    getResource: async (type, id) => ({ data: { type, id, attributes: {} } }),
     axios: { defaults: { headers: { common: {} } }, request: ask },
   }
   const vuex = { $druxt }
