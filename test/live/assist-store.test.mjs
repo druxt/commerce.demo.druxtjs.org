@@ -299,11 +299,20 @@ test('an answer for a conversation that ended does not go on the one after it', 
   await settle()
   await p.opened(1, 'NEW')
   await again
+  // A question for the new one does not wait for the old answer, nor does
+  // that answer end its wait.
+  const next = p.dispatch('ask', 'A lamp')
+  await settle()
+  assert.equal(p.posts.length, 2)
   const before = p.turns.length
   p.posts[0].answer('For the old one.')
   await asked
   assert.equal(p.turns.length, before)
   assert.ok(!p.said().includes('For the old one.'))
+  assert.equal(p.state.pending, true)
+  p.posts[1].answer('For the new one.')
+  await next
+  assert.equal(p.said().at(-1), 'For the new one.')
   assert.equal(p.state.pending, false)
 })
 

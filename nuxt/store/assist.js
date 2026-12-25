@@ -16,6 +16,8 @@ const OFFLINE = 'The live connection is down. Try again in a moment.'
 let connecting
 // Goes up with every reset, so an answer knows whether its question still stands.
 let generation = 0
+// The question the concierge is thinking about.
+let thinking
 
 /** A name for a turn this tab sends: its id in Drupal, which a replay has. */
 const turnRef = () =>
@@ -150,6 +152,12 @@ export const actions = {
   async openThread({ commit, state }) {
     const live = this.$live
     const opened = generation
+    // A question from the conversation before this one is let go of, so its
+    // answer does not land here and this one can be asked something.
+    if (thinking) {
+      thinking = undefined
+      commit('pending', false)
+    }
     if (!live) return commit('conversation', fallbackId())
     let stop = () => {}
     let replayBy
@@ -228,7 +236,8 @@ export const actions = {
     say({ role: 'user', text }, 'visitor', undefined, { route: this.$router.currentRoute.fullPath, cartCount: rootState.cart.lines.length })
     if (getters.paused) return
     commit('pending', true)
-    const thread = state.conversation
+    const question = {}
+    thinking = question
     const started = Date.now()
     let answer
     try {
@@ -246,12 +255,11 @@ export const actions = {
       const wait = SCRIPTED_DELAY - (Date.now() - started)
       if (wait > 0) await new Promise((r) => setTimeout(r, wait))
     }
-    // The conversation was reset: this answers a question that is gone, and
-    // the one being thought about now is another.
-    if (asked !== generation) return
-    // The hub let go of the conversation, and another took its place: the
-    // answer is not for that one. With none in its place it shows here.
-    if (connecting || (state.conversation && state.conversation !== thread)) return commit('pending', false)
+    // The conversation was reset, or ended and another took its place: this
+    // answers a question that is gone. When one ended with none in its place,
+    // the answer still shows.
+    if (asked !== generation || thinking !== question) return
+    thinking = undefined
     // A person was asked for, or arrived, while the concierge thought: their
     // thread, not its.
     if (getters.paused) return commit('pending', false)
