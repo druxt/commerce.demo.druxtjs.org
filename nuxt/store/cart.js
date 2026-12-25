@@ -146,9 +146,10 @@ const request = async (axios, url, options = {}) => {
     const error = new Error(body.errors[0].detail || body.errors[0].title || 'Request failed')
     // Drupal's own answer: the request reached it and was refused.
     error.drupal = true
+    error.status = res.status
     throw error
   }
-  if (res.status >= 400) throw new Error(`${res.status} ${res.statusText}`)
+  if (res.status >= 400) throw Object.assign(new Error(`${res.status} ${res.statusText}`), { status: res.status })
   return body
 }
 
@@ -227,6 +228,8 @@ export const actions = {
     commit('setBusy', true)
     commit('setError', undefined)
     try {
+      // A new cart never starts on the token of one that was shared and bought.
+      await dispatch('settle')
       const body = await request(this.$druxt.axios, `${API}/cart/add`, {
         method: 'POST',
         body: JSON.stringify({ data: [{ type, id, meta: { quantity } }] }),
@@ -292,14 +295,20 @@ export const actions = {
   // A cart this browser opened to a room may have been bought while no page
   // of it was open. Its token is retired before the next cart is filled.
   async settle({ dispatch }) {
-    const { order: id } = readJson(LENT_KEY) || {}
-    if (!id) return
+    const { order: id, token } = readJson(LENT_KEY) || {}
+    // In someone else's room, theirs is the cart being filled.
+    if (!id || (sharedToken() && sharedToken() !== token)) return
+    let done
     try {
       const { data } = await dispatch('order', id)
-      if (data.attributes.state !== 'draft') await dispatch('placed', id)
-    } catch (e) {
-      // Not read, so not known. The next page asks again.
+      done = data.attributes.state !== 'draft'
+    } catch (error) {
+      // A cart that Drupal no longer has is done with too. Anything else is not
+      // an answer, and a guest may still hold the token.
+      done = [403, 404].includes(error.status)
+      if (!done) throw new Error('Your last cart could not be checked. Try again in a moment.')
     }
+    if (done) await dispatch('placed', id)
   },
 
   // A placed order, by id, readable with the token it was placed with.

@@ -108,11 +108,14 @@ export default (context, inject) => {
     store.dispatch('cart/placed', m.payload.uuid)
   })
 
+  // Not checked now is checked before the next cart is filled.
+  const settle = () => store.dispatch('cart/settle').catch(() => {})
+
   // Back to a cart of this browser's own, read again so that the page shows it.
   // The room may have ended because its order was placed unheard.
   const ownCart = async () => {
     dropToken()
-    await store.dispatch('cart/settle')
+    await settle()
     return store.dispatch('cart/load')
   }
 
@@ -124,10 +127,10 @@ export default (context, inject) => {
     }
   })
 
-  // A new connection: the room is joined again, and a change made meanwhile was
-  // not heard.
-  $sockets.on('hello', () => {
-    if (room.code && !room.closed) store.dispatch('cart/load')
+  // The hub answers every join with the token, and a new connection joins the
+  // room again. From here each change is heard, so one missed before it is read.
+  $sockets.on('token', (m) => {
+    if (room.code && !room.closed && m.channel === channelOf()) store.dispatch('cart/load')
   })
 
   // What this tab changes, the room hears. The store says so when Drupal has
@@ -353,7 +356,7 @@ export default (context, inject) => {
       } catch (e) {
         storage((s) => s.removeItem(ROOM_KEY))
       }
-    } else store.dispatch('cart/settle')
+    } else settle()
     fromRoute(context.route)
     if (session) setSession(session)
   }
