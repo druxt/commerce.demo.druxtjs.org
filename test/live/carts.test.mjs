@@ -200,3 +200,19 @@ test('a room nobody joins is forgotten, and one somebody joined is kept', async 
   assert.equal(rooms.get(lost), undefined)
   assert.ok(rooms.get(kept))
 })
+
+test('a room tells who joins which cart it is, when its owner named one', async () => {
+  for (const [named, told] of [
+    [UUID, UUID],
+    ['not-a-uuid', ''],
+    [undefined, ''],
+  ]) {
+    const s = setup()
+    const owner = client('o')
+    await s.hub.enter(s.handler, 'cart:new', owner)
+    await s.handler.message(s.hub, 'cart:new', owner, 'open', { token: 'owner-cart', order: named })
+    const { code } = s.hub.sent.find((m) => m.type === 'room').payload
+    await s.hub.enter(s.handler, `cart:${code}`, client('g'))
+    assert.equal(s.hub.sent.find((m) => m.to === 'g' && m.type === 'token').payload.order, told)
+  }
+})

@@ -69,6 +69,8 @@ export default (context, inject) => {
   })
 
   const channelOf = () => `cart:${room.code}`
+  // The token of the room's cart.
+  let roomToken = ''
 
   // What the room is still to hear. A message on a closed or closing socket is
   // lost without a word, so each waits for the hub to send it back, and is sent
@@ -167,7 +169,7 @@ export default (context, inject) => {
   store.subscribeAction((action) => {
     if (action.type !== 'cart/changed' || !room.code) return
     const what = action.payload
-    if (room.closed) {
+    if (room.closed || cartToken() !== roomToken) {
       // The room's cart was bought, so this item started a cart of its own.
       if (what.verb === 'added') endRoom()
       return
@@ -221,7 +223,7 @@ export default (context, inject) => {
     /** Open a room on this tab's cart. Resolves with the code. */
     openRoom() {
       return new Promise((resolve, reject) => {
-        const ask = () => $sockets.send('open', 'cart:new', { token: cartToken() })
+        const ask = () => $sockets.send('open', 'cart:new', { token: cartToken(), order: store.getters['cart/orderId'] })
         const done = () => {
           clearTimeout(timer)
           offHello()
@@ -240,6 +242,7 @@ export default (context, inject) => {
           done()
           untold = {}
           room.code = m.payload.code
+          roomToken = cartToken()
           room.owner = $sockets.state.id
           room.you = $sockets.state.id
           room.guest = false
@@ -283,7 +286,8 @@ export default (context, inject) => {
           if (m.channel !== channel) return
           done()
           if (room.code) $sockets.leave(channelOf())
-          adoptToken(m.payload.token)
+          adoptToken(m.payload.token, m.payload.order)
+          roomToken = cartToken()
           untold = {}
           room.code = code
           room.owner = m.payload.owner

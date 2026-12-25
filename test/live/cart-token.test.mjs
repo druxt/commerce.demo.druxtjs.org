@@ -305,3 +305,56 @@ test('an item that made it into the order before it was bought stays there', asy
   await add()
   assert.equal(sent.filter(({ call }) => /add|items/.test(call)).length, 1)
 })
+
+test("a guest's item answered before the room hears of the checkout ends in their own cart", async () => {
+  store.adoptToken('shared-3', 'order-3')
+  let lines = 0
+  const { sent, errors, add } = shop((url) => {
+    if (!url.endsWith('/cart/add')) return {}
+    const order_id = { data: { id: `new-${++lines}` } }
+    return {
+      data: {
+        data: [{ type: 'item', id: `i${lines}`, attributes: {}, relationships: { order_id } }],
+      },
+    }
+  })
+  await add()
+  const own = store.cartToken()
+  assert.notEqual(own, 'shared-3')
+  assert.deepEqual(errors, [])
+  assert.deepEqual(
+    sent.filter(({ call }) => /add|items/.test(call)),
+    [
+      { call: 'POST /cart/add', token: 'shared-3' },
+      { call: 'DELETE /carts/new-1/items', token: 'shared-3' },
+      { call: 'POST /cart/add', token: own },
+    ]
+  )
+  // The order still opens for the guest when the room does hear of it.
+  store.retireToken('order-3')
+  assert.equal(store.orderToken('order-3'), 'shared-3')
+  assert.equal(store.cartToken(), own)
+})
+
+test("a guest's item stays in the shared cart while it is open", async () => {
+  store.adoptToken('shared-4', 'order-4')
+  const { sent, add } = shop((url) =>
+    url.endsWith('/cart/add')
+      ? {
+          data: {
+            data: [
+              {
+                type: 'item',
+                id: 'i1',
+                attributes: {},
+                relationships: { order_id: { data: { id: 'order-4' } } },
+              },
+            ],
+          },
+        }
+      : {}
+  )
+  await add()
+  assert.equal(sent.filter(({ call }) => /add|items/.test(call)).length, 1)
+  assert.equal(store.cartToken(), 'shared-4')
+})

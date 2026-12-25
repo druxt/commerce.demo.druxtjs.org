@@ -13,6 +13,7 @@ registerHooks({
   },
 })
 const { default: plugin } = await import('../../nuxt/plugins/live.client.js')
+const { dropToken } = await import('../../nuxt/store/cart.js')
 
 /** The plugin on a socket that only records, and a store that only records. */
 const start = ({ session = {} } = {}) => {
@@ -191,4 +192,13 @@ test("a join replaces the catalogue's numbers, and an update adds to them", () =
   hear('stock', 'catalogue:live', { levels: {}, all: true })
   assert.deepEqual(live.catalogue.carts, { b: 3 })
   assert.deepEqual(live.catalogue.stock, {})
+})
+
+test('an item that moved to an own cart before the checkout was heard ends the room in this tab', async () => {
+  const tab = await inRoom()
+  dropToken()
+  tab.change('added', 'Knit Hat')
+  assert.equal(tab.live.room.code, '')
+  assert.deepEqual(tab.left, ['cart:ABC234'])
+  assert.deepEqual(tab.sent, [])
 })

@@ -25,6 +25,7 @@ const randomToken = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 const SHARED_KEY = 'commerceCartShared'
+const SHARED_ORDER_KEY = 'commerceCartSharedOrder'
 const LENT_KEY = 'commerceCartLent'
 const ORDERS_KEY = 'commerceOrderTokens'
 const ORDERS_KEPT = 20
@@ -44,8 +45,10 @@ const writeJson = (key, value) => {
   }
 }
 
-// The shared token where the tab has no storage to keep it in.
+// The shared token, and the order its cart is, where the tab has no storage to
+// keep them in.
 let held = ''
+let heldOrder = ''
 
 /** A room's token, held by this tab while it shops with someone. */
 const sharedToken = () => {
@@ -56,11 +59,22 @@ const sharedToken = () => {
   }
 }
 
+/** The order that a room's cart is, as its owner's tab named it. */
+const sharedOrder = () => {
+  try {
+    return window.sessionStorage.getItem(SHARED_ORDER_KEY) || heldOrder
+  } catch (e) {
+    return heldOrder
+  }
+}
+
 /** Shop with someone: their cart's token is this tab's until it leaves. */
-export const adoptToken = (token) => {
+export const adoptToken = (token, order = '') => {
   held = token
+  heldOrder = order
   try {
     window.sessionStorage.setItem(SHARED_KEY, token)
+    window.sessionStorage.setItem(SHARED_ORDER_KEY, order)
   } catch (e) {
     // No storage: the shared cart lasts as long as the page.
   }
@@ -68,8 +82,10 @@ export const adoptToken = (token) => {
 
 export const dropToken = () => {
   held = ''
+  heldOrder = ''
   try {
     window.sessionStorage.removeItem(SHARED_KEY)
+    window.sessionStorage.removeItem(SHARED_ORDER_KEY)
   } catch (e) {
     // Nothing held.
   }
@@ -108,10 +124,11 @@ export const lendCart = (order) => {
   if (order && token) writeJson(LENT_KEY, { order, token })
 }
 
-/** The order a token's cart became, or the cart lent to a room with it. */
+/** The order that a token's cart is: lent to a room, joined in one, or bought. */
 const orderOf = (token) => {
   const lent = readJson(LENT_KEY) || {}
   if (lent.token === token) return lent.order
+  if (sharedToken() === token && sharedOrder()) return sharedOrder()
   const orders = { ...(readJson(ORDERS_KEY) || {}), ...proofs }
   return Object.keys(orders).find((id) => orders[id] === token)
 }

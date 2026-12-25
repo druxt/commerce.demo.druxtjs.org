@@ -38,6 +38,7 @@ const cartHandler = ({ orderForToken, drupalUrl, rand, log = () => {}, setTimer 
       if (!room) return fail(hub, client, channel, 'That room has ended.')
       hub.send(client, 'token', channel, {
         token: room.token,
+        order: room.order,
         owner: room.owner,
         members: membersOf(hub, room, channel),
       })
@@ -59,7 +60,9 @@ const cartHandler = ({ orderForToken, drupalUrl, rand, log = () => {}, setTimer 
         if (!token) return fail(hub, client, channel, 'No cart to share.')
         const next = roomCode(codes, rand)
         codes.add(next)
-        const room = { code: next, token, owner: client.id, opened: Date.now() }
+        // Which cart it is, so that a guest's tab can tell it from a new one.
+        const order = UUID.test(payload.order || '') ? payload.order : ''
+        const room = { code: next, token, order, owner: client.id, opened: Date.now() }
         rooms.set(next, room)
         // Only a leave ends a room, so one whose owner closed the tab before
         // joining would stay open for good. The process may still exit while
