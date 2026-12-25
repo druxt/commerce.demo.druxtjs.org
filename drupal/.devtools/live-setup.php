@@ -63,8 +63,8 @@ $grant('hub', ['administer messages', 'view commerce_order', 'view default comme
 
 // One scope per role, so a token says which it is. Simple OAuth 6 refuses
 // every grant until a scope exists that the request can resolve.
-// A token's permissions are the scope's role's, not the account's, so the
-// hub has a scope of its own.
+// A token has the roles its scope gives and its account holds, so the hub
+// has a scope and a role of its own.
 foreach (['authenticated', 'operator', 'hub'] as $role) {
   if (!Oauth2Scope::load($role)) {
     Oauth2Scope::create([
