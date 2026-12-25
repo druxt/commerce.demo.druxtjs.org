@@ -273,3 +273,29 @@ test('a change told while a claim is read is not followed by the older state', a
   const states = hub.sent.filter((m) => m.type === 'order:state').map((m) => m.payload.state)
   assert.deepEqual(states, ['completed'])
 })
+
+test("a slow read after one purge is not told after the next purge's newer state", async () => {
+  const waiting = []
+  let answer = async () => orderBody('fulfillment')
+  const { hub, order, onTags } = setup((path) => answer(path))
+  const v = client('v')
+  await hub.enter(order, `order:${UUID}`, v)
+  await order.message(hub, `order:${UUID}`, v, 'claim', { token: 'cart-1' })
+  hub.sent.length = 0
+  answer = () => new Promise((resolve) => waiting.push(resolve))
+  const listed = (shipment) => {
+    const body = orderBody('fulfillment', shipment)
+    return { ...body, data: [body.data] }
+  }
+  const settled = () => new Promise((resolve) => setImmediate(resolve))
+  const purges = [onTags(['commerce_order:9']), onTags(['commerce_order:9'])]
+  await settled()
+  // Answered last first where both are out, so an overlap would show.
+  const states = ['ready', 'shipped']
+  for (let n = waiting.length - 1; n >= 0; n--) waiting[n](listed(states[n]))
+  await settled()
+  if (waiting.length > 1 && purges.length) waiting[1](listed('shipped'))
+  await Promise.all(purges)
+  const told = hub.sent.filter((m) => m.type === 'order:state').map((m) => m.payload.shipment)
+  assert.deepEqual(told, ['ready', 'shipped'])
+})

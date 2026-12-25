@@ -154,7 +154,7 @@ const productHandler = ({ drupal, log = () => {}, debounceMs = 400, retryMs = 50
       hubApi = hub
       tellLooking(hub, channel)
       hub.send(client, 'carts', channel, { count: cartsOf(channel) })
-      hub.send(client, 'stock', channel, { levels: stockOf(productId(channel)) })
+      hub.send(client, 'stock', channel, { levels: stockOf(productId(channel)), all: true })
     },
     leave(hub, channel) {
       hubApi = hub
@@ -166,8 +166,8 @@ const productHandler = ({ drupal, log = () => {}, debounceMs = 400, retryMs = 50
   const catalogue = {
     join(hub, channel, client) {
       hubApi = hub
-      hub.send(client, 'carts', channel, { counts: allCarts() })
-      hub.send(client, 'stock', channel, { levels: allStock() })
+      hub.send(client, 'carts', channel, { counts: allCarts(), all: true })
+      hub.send(client, 'stock', channel, { levels: allStock(), all: true })
     },
   }
 

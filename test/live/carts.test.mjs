@@ -116,6 +116,21 @@ test('a placement the token does not own is refused', async () => {
   assert.ok(rooms.get(code))
 })
 
+test('a cart that is not bought yet does not close its room', async () => {
+  const hub = fakeHub()
+  const { handler, rooms } = cartHandler({
+    orderForToken: async (url, uuid) => ({ id: uuid, number: null, state: 'draft' }),
+    drupalUrl: 'http://drupal',
+    rand: () => 0.1,
+  })
+  const owner = client('o')
+  const code = await open({ hub, handler }, owner)
+  await hub.enter(handler, `cart:${code}`, owner)
+  await handler.message(hub, `cart:${code}`, owner, 'placed', { uuid: UUID })
+  assert.deepEqual(errorsTo(hub, 'o'), ['That order is not placed.'])
+  assert.ok(rooms.get(code))
+})
+
 test('leaving updates the members and an empty room is forgotten', async () => {
   const s = setup()
   const owner = client('o')

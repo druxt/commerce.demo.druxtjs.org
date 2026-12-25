@@ -18,8 +18,13 @@ import { cartToken, orderToken, adoptToken, dropToken, lendCart } from '~/store/
 const SESSION_KEY = 'druxtDemoSession'
 const ROOM_KEY = 'druxtCartRoom'
 const CODE = /^[A-Z0-9]{6}$/
-// How long opening a room waits for the socket and the hub's answer.
+// How long opening or joining a room waits for the socket and the hub's answer.
 const OPEN_MS = 10000
+const offline = () => Object.assign(new Error('The live connection is down. Try again in a moment.'), { offline: true })
+
+// A join is answered with every number there is, and what it leaves out is gone.
+// After that only the numbers that moved are sent.
+const merged = (held, sent, all) => ({ ...(all ? {} : held), ...(sent || {}) })
 
 export default (context, inject) => {
   const { $sockets, $druxtDemo, app, store } = context
@@ -65,7 +70,15 @@ export default (context, inject) => {
 
   const channelOf = () => `cart:${room.code}`
 
+  // What the room is still to be told: a message on a closed socket is lost.
+  let untold = {}
+  const tellRoom = (type, payload) => {
+    if ($sockets.state.connected) $sockets.send(type, channelOf(), payload)
+    else untold[type] = payload
+  }
+
   const resetRoom = () => {
+    untold = {}
     Object.assign(room, {
       code: '',
       owner: '',
@@ -78,6 +91,11 @@ export default (context, inject) => {
       error: '',
     })
     storage((s) => s.removeItem(ROOM_KEY))
+  }
+
+  const endRoom = () => {
+    if (room.code) $sockets.leave(channelOf())
+    resetRoom()
   }
 
   const remember = () => storage((s) => s.setItem(ROOM_KEY, JSON.stringify({ code: room.code, guest: room.guest })))
@@ -130,16 +148,25 @@ export default (context, inject) => {
   // The hub answers every join with the token, and a new connection joins the
   // room again. From here each change is heard, so one missed before it is read.
   $sockets.on('token', (m) => {
-    if (room.code && !room.closed && m.channel === channelOf()) store.dispatch('cart/load')
+    if (!room.code || room.closed || m.channel !== channelOf()) return
+    store.dispatch('cart/load')
+    const waiting = untold
+    untold = {}
+    for (const type of Object.keys(waiting)) tellRoom(type, waiting[type])
   })
 
   // What this tab changes, the room hears. The store says so when Drupal has
   // taken a change, so a card, the product page and the cart page all count.
   store.subscribeAction((action) => {
-    if (action.type !== 'cart/changed' || !room.code || room.closed) return
+    if (action.type !== 'cart/changed' || !room.code) return
     const what = action.payload
+    if (room.closed) {
+      // The room's cart was bought, so this item started a cart of its own.
+      if (what.verb === 'added') endRoom()
+      return
+    }
     if (what.verb === 'added') room.added = { ...room.added, [what.title]: $sockets.state.id }
-    $sockets.send('changed', channelOf(), { what })
+    tellRoom('changed', { what })
   })
 
   // Joins still waiting for the hub, by code: the saved room and an invitation
@@ -151,10 +178,10 @@ export default (context, inject) => {
   // visitor looking at every product.
   const catalogue = Vue.observable({ carts: {}, stock: {}, joined: false })
   $sockets.on('carts', (m) => {
-    if (m.channel === 'catalogue:live') catalogue.carts = { ...catalogue.carts, ...(m.payload.counts || {}) }
+    if (m.channel === 'catalogue:live') catalogue.carts = merged(catalogue.carts, m.payload.counts, m.payload.all)
   })
   $sockets.on('stock', (m) => {
-    if (m.channel === 'catalogue:live') catalogue.stock = { ...catalogue.stock, ...(m.payload.levels || {}) }
+    if (m.channel === 'catalogue:live') catalogue.stock = merged(catalogue.stock, m.payload.levels, m.payload.all)
   })
 
   const live = {
@@ -181,7 +208,7 @@ export default (context, inject) => {
     /** The order this tab placed, for the cart room it shops in. */
     placedInRoom(uuid) {
       if (!room.code || !uuid) return
-      $sockets.send('placed', channelOf(), { uuid })
+      tellRoom('placed', { uuid })
     },
 
     /** Open a room on this tab's cart. Resolves with the code. */
@@ -197,7 +224,7 @@ export default (context, inject) => {
         }
         const timer = setTimeout(() => {
           done()
-          reject(new Error('The live connection is down. Try again in a moment.'))
+          reject(offline())
         }, OPEN_MS)
         // What is sent on a closed socket is lost, so a new connection asks.
         const offHello = $sockets.on('hello', ask)
@@ -234,10 +261,16 @@ export default (context, inject) => {
       joining[code] = new Promise((resolve, reject) => {
         const channel = `cart:${code}`
         const done = () => {
+          clearTimeout(timer)
           delete joining[code]
           offToken()
           offError()
         }
+        const timer = setTimeout(() => {
+          done()
+          $sockets.leave(channel)
+          reject(offline())
+        }, OPEN_MS)
         const offToken = $sockets.on('token', (m) => {
           if (m.channel !== channel) return
           done()
@@ -266,8 +299,7 @@ export default (context, inject) => {
 
     /** Leave the room. A guest's tab goes back to a cart of its own. */
     leaveRoom() {
-      if (room.code) $sockets.leave(channelOf())
-      resetRoom()
+      endRoom()
       dropToken()
       return store.dispatch('cart/load')
     },
@@ -305,7 +337,7 @@ export default (context, inject) => {
       const off = [
         $sockets.on('stock', (m) => {
           if (m.channel !== channel) return
-          counts.stock = { ...counts.stock, ...(m.payload.levels || {}) }
+          counts.stock = merged(counts.stock, m.payload.levels, m.payload.all)
           fn({ ...counts })
         }),
         $sockets.on('looking', (m) => {
@@ -346,12 +378,22 @@ export default (context, inject) => {
       try {
         const { code } = JSON.parse(kept)
         if (CODE.test(code || '')) {
-          live.joinRoom(code).catch(() => {
-            // Unless an invitation has put the tab in another room since.
-            if (room.code) return
-            resetRoom()
-            ownCart()
-          })
+          const rejoin = () =>
+            live.joinRoom(code).catch((error) => {
+              // Unless an invitation has put the tab in another room since.
+              if (room.code) return
+              if (error.offline) {
+                // The room may still be there. The next connection asks again.
+                const off = $sockets.on('hello', () => {
+                  off()
+                  if (!room.code) rejoin()
+                })
+                return
+              }
+              resetRoom()
+              ownCart()
+            })
+          rejoin()
         }
       } catch (e) {
         storage((s) => s.removeItem(ROOM_KEY))

@@ -96,7 +96,7 @@ const shop = (answer) => {
           call: `${method.toUpperCase()} ${url.replace('/jsonapi', '').split('?')[0]}`,
           token,
         })
-        const response = { data: {}, statusText: '', status: 200, ...(await answer(url)) }
+        const response = { data: {}, statusText: '', status: 200, ...(await answer(url, token)) }
         if (response.status >= 400 && !validateStatus)
           throw Object.assign(new Error('failed'), { response })
         return response
@@ -163,4 +163,95 @@ test('a guest in another room fills that cart, whatever became of their own', as
   await add()
   assert.equal(sent[0].call, 'POST /cart/add')
   assert.equal(sent[0].token, 'theirs')
+})
+
+test("an item that lands in a new cart on the shared token is moved to one of the owner's own", async () => {
+  const shared = store.cartToken()
+  store.lendCart('order-1')
+  // A guest buys the shared cart after it was read as open and before the item
+  // reaches Drupal, which starts another cart on the token it came with.
+  const carts = {}
+  const { sent, errors, add } = shop((url, token) => {
+    if (url.includes('/checkout/')) return orderIn('draft')
+    if (!url.endsWith('/cart/add')) return {}
+    carts[token] = carts[token] || `new-${Object.keys(carts).length}`
+    return {
+      data: {
+        data: [
+          {
+            type: 'item',
+            id: 'i1',
+            attributes: {},
+            relationships: { order_id: { data: { id: carts[token] } } },
+          },
+        ],
+      },
+    }
+  })
+  await add()
+  const own = store.cartToken()
+  assert.notEqual(own, shared)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(sent.slice(1, 4), [
+    { call: 'POST /cart/add', token: shared },
+    { call: 'DELETE /carts/new-0/items', token: shared },
+    { call: 'POST /cart/add', token: own },
+  ])
+})
+
+test('an order is still read with its own token when nothing can be stored', () => {
+  store.adoptToken('shared')
+  globalThis.window.localStorage.setItem = () => {
+    throw new Error('full')
+  }
+  store.retireToken('order-1')
+  assert.equal(store.orderToken('order-1'), 'shared')
+  assert.notEqual(store.cartToken(), 'shared')
+})
+
+test('a cart read before a room was left does not replace the one read after', async () => {
+  const answers = []
+  const carts = []
+  const ask = () => new Promise((resolve) => answers.push(resolve))
+  const $druxt = {
+    options: { endpoint: '/jsonapi' },
+    addHeaders() {},
+    axios: { defaults: { headers: { common: {} } }, request: ask },
+  }
+  const vuex = { $druxt }
+  const load = () => store.actions.load.call(vuex, { commit: (type, value) => carts.push(value) })
+  const cart = (id) => ({ status: 200, data: { data: [{ id, type: 'order', attributes: {} }] } })
+  const shared = load()
+  const own = load()
+  answers[1](cart('own'))
+  await own
+  answers[0](cart('shared'))
+  await shared
+  assert.deepEqual(
+    carts.map(({ order }) => order.id),
+    ['own']
+  )
+})
+
+test('a cart read that fails after a newer one began is not shown as an error', async () => {
+  const answers = []
+  const said = []
+  const $druxt = {
+    options: { endpoint: '/jsonapi' },
+    addHeaders() {},
+    axios: {
+      defaults: { headers: { common: {} } },
+      request: () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
+    },
+  }
+  $druxt.get = (url) => $druxt.axios.request({ url })
+  const load = () => store.actions.load.call(vuex, { commit: (type) => said.push(type) })
+  const vuex = { $druxt }
+  const old = load()
+  const latest = load()
+  answers[1].resolve({ status: 200, data: { data: [] } })
+  await latest
+  answers[0].reject(new Error('gone'))
+  await old
+  assert.deepEqual(said, ['setCart'])
 })

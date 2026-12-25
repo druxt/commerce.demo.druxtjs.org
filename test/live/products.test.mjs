@@ -286,3 +286,14 @@ test('a SKU that is gone is sent as null to its product and to the catalogue', a
     'catalogue:live': { v1b: null },
   })
 })
+
+test('a join is answered with everything, marked as such, and a change is not', async () => {
+  const { handler, catalogue } = productHandler({ drupal: { get: async () => ({ data: [] }) } })
+  const hub = fakeHub()
+  await hub.enter(handler, `product:${P1}`, client('a'))
+  await hub.enter(catalogue, 'catalogue:live', client('b'))
+  const all = hub.sent
+    .filter((m) => ['a', 'b'].includes(m.to) && m.payload.all)
+    .map((m) => `${m.channel.split(':')[0]} ${m.type}`)
+  assert.deepEqual(all, ['product stock', 'catalogue carts', 'catalogue stock'])
+})

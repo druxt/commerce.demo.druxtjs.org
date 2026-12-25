@@ -89,6 +89,7 @@ const cartHandler = ({ orderForToken, drupalUrl, rand, log = () => {}, setTimer 
         // Checked against the room's token, never the sender's.
         const order = await orderForToken(drupalUrl, payload.uuid, room.token)
         if (!order) return fail(hub, client, channel, 'That order is not this cart.')
+        if (order.state === 'draft') return fail(hub, client, channel, 'That order is not placed.')
         // Another member's order closed the room while this one was checked.
         if (rooms.get(code) !== room) return
         end(code)

@@ -152,8 +152,7 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
     }
   }
 
-  const onTags = async (tags = []) => {
-    if (!hubApi) return
+  const readTags = async (tags) => {
     // Read one at a time, however many there are: a bulk change purges many
     // orders at once, and a cut-off would leave some rooms on the old state.
     const ids = [...new Set(tags.map((t) => (ORDER_TAG.exec(t) || [])[1]).filter(Boolean))]
@@ -180,6 +179,16 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
         log(`shipment ${id}: not read after purge: ${error.message}`)
       }
     }
+  }
+
+  // One purge after another: a read that overlaps a newer one could tell its
+  // older state last.
+  let turn = Promise.resolve()
+  const onTags = (tags = []) => {
+    if (!hubApi) return Promise.resolve()
+    const read = () => readTags(tags)
+    turn = turn.then(read, read)
+    return turn
   }
 
   return { orders, order, onTags, owners }

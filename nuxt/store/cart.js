@@ -93,16 +93,30 @@ export const cartToken = () => {
   }
 }
 
+// The orders placed on this page, for a browser with no room to store them.
+const proofs = {}
+
 /** The token that proves an order: the one it was placed with, or the cart's. */
 export const orderToken = (id) => {
   if (typeof window === 'undefined') return ''
-  return (readJson(ORDERS_KEY) || {})[id] || cartToken()
+  return proofs[id] || (readJson(ORDERS_KEY) || {})[id] || cartToken()
 }
 
 /** The cart is open to a room. Kept until its order is placed, by anyone. */
 export const lendCart = (order) => {
   const token = cartToken()
   if (order && token) writeJson(LENT_KEY, { order, token })
+}
+
+/**
+ * The cart an added line is in, when that is not the one lent to a room but a
+ * new one on the same token. Drupal starts it if the lent cart was bought
+ * after it was checked.
+ */
+const strayCart = (line) => {
+  const { order, token } = readJson(LENT_KEY) || {}
+  const { id } = (((line.relationships || {}).order_id || {}).data) || {}
+  return id && order && id !== order && token === cartToken() ? { id, order } : null
 }
 
 /**
@@ -113,6 +127,7 @@ export const lendCart = (order) => {
 export const retireToken = (order) => {
   const token = orderToken(order)
   if (!order || !token) return
+  proofs[order] = token
   const { [order]: _, ...others } = readJson(ORDERS_KEY) || {}
   writeJson(ORDERS_KEY, Object.fromEntries([...Object.entries(others), [order, token]].slice(-ORDERS_KEPT)))
   dropToken()
@@ -192,8 +207,11 @@ export const actions = {
   // Read the cart. Commerce returns a collection because a site can have one
   // cart per store; this demo has one store, so the first is the cart.
   async load({ commit }) {
+    // Only the latest read counts: an older one may be of a room since left.
+    const read = (this.cartReads = (this.cartReads || 0) + 1)
     try {
       const body = await request(this.$druxt.axios, `${API}/carts?include=order_items`)
+      if (read !== this.cartReads) return
       const order = (body.data || [])[0]
       if (!order) return commit('setCart', { order: undefined, lines: [] })
 
@@ -215,7 +233,7 @@ export const actions = {
       // and keeping `attributes` nested made them silently undefined.
       commit('setCart', { order: { id: order.id, type: order.type, ...order.attributes }, lines })
     } catch (error) {
-      commit('setError', error.message)
+      if (read === this.cartReads) commit('setError', error.message)
     }
   },
 
@@ -230,13 +248,26 @@ export const actions = {
     try {
       // A new cart never starts on the token of one that was shared and bought.
       await dispatch('settle')
-      const body = await request(this.$druxt.axios, `${API}/cart/add`, {
-        method: 'POST',
-        body: JSON.stringify({ data: [{ type, id, meta: { quantity } }] }),
-      })
+      const put = async () => {
+        const body = await request(this.$druxt.axios, `${API}/cart/add`, {
+          method: 'POST',
+          body: JSON.stringify({ data: [{ type, id, meta: { quantity } }] }),
+        })
+        return (body.data || [])[0] || {}
+      }
+      let line = await put()
+      const stray = strayCart(line)
+      if (stray) {
+        // Taken out again, and put in a cart that no guest has the token of.
+        await request(this.$druxt.axios, `${API}/carts/${stray.id}/items`, {
+          method: 'DELETE',
+          body: JSON.stringify({ data: [{ type: line.type, id: line.id }] }),
+        })
+        retireToken(stray.order)
+        line = await put()
+      }
       // The line's own title, which is how the cart lists it.
-      const line = ((body.data || [])[0] || {}).attributes || {}
-      dispatch('changed', { verb: 'added', title: line.title || title || 'an item' })
+      dispatch('changed', { verb: 'added', title: (line.attributes || {}).title || title || 'an item' })
       await dispatch('load')
       // The cart shows itself with the new line.
       // open: the drawer would cover it, and the button there says Added.

@@ -15,9 +15,12 @@ registerHooks({
 const { default: plugin } = await import('../../nuxt/plugins/live.client.js')
 
 /** The plugin on a socket that only records, and a store that only records. */
-const start = () => {
+const start = ({ session = {} } = {}) => {
   const handlers = []
   const loads = []
+  const sent = []
+  const left = []
+  const actions = []
   const $sockets = {
     state: { id: 'me', connected: true },
     on: (type, fn) => {
@@ -26,22 +29,30 @@ const start = () => {
       return () => handlers.splice(handlers.indexOf(entry), 1)
     },
     join() {},
-    leave() {},
-    send() {},
+    leave: (channel) => left.push(channel),
+    send: (type, channel, payload) => sent.push({ type, channel, payload }),
   }
   const store = {
     dispatch: async (action) => action === 'cart/load' && loads.push(action),
-    subscribeAction() {},
+    subscribeAction: (fn) => actions.push(fn),
     getters: {},
   }
   let live
-  globalThis.window = {}
+  globalThis.window = {
+    sessionStorage: {
+      getItem: (key) => session[key] || null,
+      setItem: (key, value) => (session[key] = value),
+      removeItem: (key) => delete session[key],
+    },
+  }
   plugin({ $sockets, store, app: {}, route: {} }, (name, value) => (live = value))
   const hear = (type, channel, payload = {}) =>
     [...handlers]
       .filter((entry) => entry.type === type)
       .forEach((entry) => entry.fn({ type, channel, payload }))
-  return { live, loads, hear }
+  const change = (verb, title) =>
+    actions.forEach((fn) => fn({ type: 'cart/changed', payload: { verb, title } }))
+  return { live, loads, sent, left, session, $sockets, hear, change }
 }
 
 test('a member that reconnects reads the cart once it is back in the room', async () => {
@@ -62,4 +73,92 @@ test('a member that reconnects reads the cart once it is back in the room', asyn
   // Another room's answer is not this one's.
   hear('token', 'cart:XYZ789', token)
   assert.equal(loads.length, 2)
+})
+
+/** A tab in a room someone else opened. */
+const inRoom = async () => {
+  const tab = start()
+  const joined = tab.live.joinRoom('ABC234')
+  tab.hear('token', 'cart:ABC234', { token: 'shared', owner: 'them', members: [] })
+  await joined
+  return tab
+}
+
+test('what the room was not told while the connection was down is told once it is back', async () => {
+  const tab = await inRoom()
+  tab.$sockets.state.connected = false
+  tab.change('added', 'Knit Hat')
+  tab.live.placedInRoom('order-1')
+  assert.deepEqual(tab.sent, [])
+  tab.$sockets.state.connected = true
+  tab.hear('token', 'cart:ABC234', { token: 'shared', owner: 'them' })
+  assert.deepEqual(tab.sent, [
+    {
+      type: 'changed',
+      channel: 'cart:ABC234',
+      payload: { what: { verb: 'added', title: 'Knit Hat' } },
+    },
+    { type: 'placed', channel: 'cart:ABC234', payload: { uuid: 'order-1' } },
+  ])
+  tab.hear('token', 'cart:ABC234', { token: 'shared', owner: 'them' })
+  assert.equal(tab.sent.length, 2)
+})
+
+test('what a room was not told is not told to the next one', async () => {
+  const tab = await inRoom()
+  tab.$sockets.state.connected = false
+  tab.change('added', 'Knit Hat')
+  tab.live.leaveRoom()
+  tab.$sockets.state.connected = true
+  const joined = tab.live.joinRoom('XYZ789')
+  tab.hear('token', 'cart:XYZ789', { token: 'other', owner: 'them' })
+  await joined
+  tab.hear('token', 'cart:XYZ789', { token: 'other', owner: 'them' })
+  assert.deepEqual(tab.sent, [])
+})
+
+test('an item added after the room checked out starts a cart with no closed room on it', async () => {
+  const tab = await inRoom()
+  tab.hear('closed', 'cart:ABC234', { uuid: 'order-1', number: '21', by: 'them' })
+  assert.equal(tab.live.room.closed.number, '21')
+  tab.change('added', 'Knit Hat')
+  assert.equal(tab.live.room.closed, null)
+  assert.equal(tab.live.room.code, '')
+  assert.deepEqual(tab.left, ['cart:ABC234'])
+  assert.deepEqual(tab.sent, [])
+})
+
+test('a join with no answer gives up, and can be tried again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const tab = start()
+  const joined = tab.live.joinRoom('ABC234')
+  t.mock.timers.tick(10000)
+  await assert.rejects(joined, /connection is down/)
+  assert.deepEqual(tab.left, ['cart:ABC234'])
+  const again = tab.live.joinRoom('ABC234')
+  tab.hear('token', 'cart:ABC234', { token: 'shared', owner: 'them' })
+  assert.equal(await again, 'ABC234')
+})
+
+test('a saved room is kept while the connection is down, and joined on the next one', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const tab = start({ session: { druxtCartRoom: JSON.stringify({ code: 'ABC234' }) } })
+  t.mock.timers.tick(10000)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(tab.session.druxtCartRoom)
+  tab.hear('hello')
+  tab.hear('token', 'cart:ABC234', { token: 'shared', owner: 'them' })
+  assert.equal(tab.live.room.code, 'ABC234')
+})
+
+test("a join replaces the catalogue's numbers, and an update adds to them", () => {
+  const { live, hear } = start()
+  hear('carts', 'catalogue:live', { counts: { a: 1, b: 2 }, all: true })
+  hear('stock', 'catalogue:live', { levels: { hat: 3 }, all: true })
+  hear('carts', 'catalogue:live', { counts: { b: 3 } })
+  assert.deepEqual(live.catalogue.carts, { a: 1, b: 3 })
+  hear('carts', 'catalogue:live', { counts: { b: 3 }, all: true })
+  hear('stock', 'catalogue:live', { levels: {}, all: true })
+  assert.deepEqual(live.catalogue.carts, { b: 3 })
+  assert.deepEqual(live.catalogue.stock, {})
 })
