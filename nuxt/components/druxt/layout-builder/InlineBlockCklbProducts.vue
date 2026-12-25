@@ -1,7 +1,7 @@
 <template>
-  <section class="wrap flex flex-col gap-5" :class="rail ? 'pt-5 pb-[clamp(44px,6vw,72px)]' : 'pt-[clamp(36px,5vw,56px)] pb-12'">
-    <!-- In a slideshow the tabs are the heading; the title stays for screen readers. -->
-    <h2 v-if="rail" class="sr-only">{{ title }}</h2>
+  <section class="wrap flex flex-col gap-5" :class="tabbed ? 'pt-5 pb-[clamp(44px,6vw,72px)]' : 'pt-[clamp(36px,5vw,56px)] pb-12'">
+    <!-- Where a slideshow shows tabs, they are the heading; the title stays for screen readers. -->
+    <h2 v-if="tabbed" class="sr-only">{{ title }}</h2>
     <div v-else class="flex flex-wrap items-baseline justify-between gap-4">
       <h2 v-if="title" class="text-[clamp(21px,3vw,26px)]">{{ title }}</h2>
       <NuxtLink to="/catalogue" class="text-14px font-600 text-accent">
@@ -103,6 +103,8 @@ export default {
 
   computed: {
     title: ({ attrs }) => attrs.cklb_title || 'Products',
+
+    tabbed: ({ rail }) => Boolean(rail && rail.tabbed),
 
     gridClass: ({ products }) =>
       ({

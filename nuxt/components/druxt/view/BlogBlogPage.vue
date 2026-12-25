@@ -40,6 +40,9 @@
       </NuxtLink>
     </div>
 
+    <!-- The View's own pager, to the older posts. -->
+    <slot name="pager" />
+
     <p v-if="!posts.length && !$fetchState.pending" class="label-mono">No posts yet.</p>
 
     <client-only>

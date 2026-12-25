@@ -163,6 +163,9 @@ class PreviewTargetsFieldTest extends KernelTestBase {
   public function testTargetNeedsLabelAndUrl(): void {
     $this->assertCount(1, $this->targetViolations(['label' => 'Local', 'url' => '']));
     $this->assertCount(1, $this->targetViolations(['label' => '', 'url' => 'http://localhost:3000/p']));
+    // Spaces alone are no label and no URL.
+    $this->assertCount(1, $this->targetViolations(['label' => 'Local', 'url' => '   ']));
+    $this->assertCount(1, $this->targetViolations(['label' => '   ', 'url' => 'http://localhost:3000/p']));
     $this->assertCount(1, $this->targetViolations(['label' => str_repeat('a', 256), 'url' => 'http://localhost:3000/p']));
   }
 

@@ -198,6 +198,8 @@ export default (context, inject) => {
     if (m.channel !== 'catalogue:live') return
     const before = new Set(store.state.catalogue.items.map((i) => i.id))
     await store.dispatch('catalogue/reload')
+    // With no catalogue read before, there is nothing to tell a new one from.
+    if (!before.size) return
     const arrived = { ...catalogue.arrived }
     for (const item of store.state.catalogue.items) if (!before.has(item.id)) arrived[item.id] = Date.now()
     catalogue.arrived = arrived

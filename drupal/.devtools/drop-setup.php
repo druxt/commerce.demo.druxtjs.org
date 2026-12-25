@@ -17,6 +17,11 @@ if (!$drop) {
   print "no product to drop\n";
   return;
 }
+// Scheduler leaves a product type alone until it is told to publish it.
+$type = \Drupal::entityTypeManager()->getStorage('commerce_product_type')->load($drop->bundle());
+if (!$type->getThirdPartySetting('scheduler', 'publish_enable')) {
+  $type->setThirdPartySetting('scheduler', 'publish_enable', TRUE)->save();
+}
 $drop->setUnpublished();
 $drop->set('publish_on', time() + $minutes * 60);
 $drop->set('unpublish_on', NULL);

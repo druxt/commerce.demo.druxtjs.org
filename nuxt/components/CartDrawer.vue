@@ -54,7 +54,9 @@
         </ul>
         <!-- The room opens here, link and QR included, with no trip to the cart page. -->
         <div v-if="together && !isEmpty" ref="together" class="p-4">
-          <ShopTogether />
+          <p v-if="roomError" class="mb-3 text-sm text-warn" role="alert">{{ roomError }}</p>
+          <!-- A guest gets the banner that leaves the room, the owner the room itself. -->
+          <ShopTogether :banners-only="Boolean(room.code && room.guest)" />
         </div>
         <p v-if="room.lastChange && recent" class="m-4 inline-flex items-center gap-2 bg-ink text-paper text-12px px-3 py-2 rounded">
           <span class="w-1.5 h-1.5 rounded-full bg-mint" aria-hidden="true" />
@@ -88,7 +90,7 @@ import { mapState, mapGetters } from 'vuex'
 export default {
   name: 'CartDrawer',
 
-  data: () => ({ now: Date.now(), timer: null, together: false, opening: false }),
+  data: () => ({ now: Date.now(), timer: null, together: false, opening: false, roomError: '' }),
 
   computed: {
     ...mapState('cart', ['lines', 'busy', 'error']),
@@ -143,12 +145,13 @@ export default {
         this.together = false
         return
       }
+      this.roomError = ''
       if (!this.room.code && this.$live) {
         this.opening = true
         try {
           await this.$live.openRoom()
-        } catch (e) {
-          // The room card below says what went wrong and offers it again.
+        } catch (error) {
+          this.roomError = error.message
         } finally {
           this.opening = false
         }

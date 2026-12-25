@@ -102,8 +102,9 @@ export default {
   // browser where the session cookie exists rather than during SSR.
   fetchOnServer: false,
   fetch() {
-    // The catalogue gives the lines their images.
-    return Promise.all([this.$store.dispatch('cart/load'), this.$store.dispatch('catalogue/load')])
+    // The catalogue gives the lines their images, and the cart does not wait.
+    this.$store.dispatch('catalogue/load').catch(() => {})
+    return this.$store.dispatch('cart/load')
   },
 
   head: () => ({ title: 'Your cart' }),

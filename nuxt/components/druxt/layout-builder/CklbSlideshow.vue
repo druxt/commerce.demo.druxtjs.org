@@ -131,7 +131,16 @@ export default {
   // A product rail in a slide gives its title here, keyed by the uuid its
   // slot is named after.
   provide() {
-    return { rail: { setTitle: (uuid, title) => this.$set(this.titles, uuid, title) } }
+    const slideshow = this
+    return {
+      rail: {
+        setTitle: (uuid, title) => this.$set(this.titles, uuid, title),
+        // Whether the titles are shown as tabs. One slide has none.
+        get tabbed() {
+          return slideshow.tabbed
+        },
+      },
+    }
   },
 
   // LayoutBuilder passes every layout its section. Declared, as the column

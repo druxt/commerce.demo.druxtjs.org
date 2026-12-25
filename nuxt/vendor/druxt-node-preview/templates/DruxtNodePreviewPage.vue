@@ -68,8 +68,11 @@ export default {
       this.error = 'No preview endpoint was provided in the URL fragment.'
       return
     }
+    const here = this.$druxtNodePreview.visit()
     try {
       const document = await this.$druxtNodePreview.fetch(endpoint)
+      // Seeded now, the unsaved data would show on the page the editor went to.
+      if (!here()) return
       this.entity = this.$druxtNodePreview.seed(document)
       this.document = document
     }

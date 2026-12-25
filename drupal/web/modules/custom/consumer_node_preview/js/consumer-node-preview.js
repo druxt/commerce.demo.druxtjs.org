@@ -79,19 +79,37 @@
     );
     const drupal = preview.querySelector('[data-consumer-node-preview-drupal]');
     let loaded = false;
-    let drupalStale = false;
+    // The view mode the Drupal tab shows, and whether another is on its way.
+    let drupalMode = viewMode;
+    let drupalBusy = false;
 
     // The Drupal tab follows the view mode once it is shown.
     const refreshDrupal = () => {
       if (
-        !drupalStale ||
+        drupalBusy ||
+        drupalMode === viewMode ||
         !settings.drupalUrl ||
         drupal.closest('[role="tabpanel"]').hidden
       ) {
         return;
       }
-      drupalStale = false;
-      Drupal.ajax({ url: fill(settings.drupalUrl, viewMode) }).execute();
+      // One at a time, so an older answer never replaces a newer one.
+      const asked = viewMode;
+      const settle = () => {
+        drupalBusy = false;
+        // The editor picked another while this one was on its way. One that
+        // failed is asked for again when the tab is next opened.
+        if (viewMode !== asked) {
+          refreshDrupal();
+        }
+      };
+      drupalBusy = true;
+      Drupal.ajax({ url: fill(settings.drupalUrl, asked) })
+        .execute()
+        .then(() => {
+          drupalMode = asked;
+          settle();
+        }, settle);
     };
 
     // Only a tab the editor picks is remembered, not the page's default.
@@ -183,13 +201,13 @@
         !options.length;
     };
 
-    const show = (targetKey) => {
+    const show = (targetKey, preferred = '') => {
       if (!frame || !targetSettings[targetKey]) {
         return;
       }
       if (targetKey !== active) {
         active = targetKey;
-        layout = pickLayout(active, [recall(`layout.${active}`)]);
+        layout = pickLayout(active, [preferred, recall(`layout.${active}`)]);
         listLayouts();
       }
       const url = fill(targetSettings[targetKey].url, viewMode, layout);
@@ -206,7 +224,7 @@
       const remembered = recall('target');
       if (!query.has('frontend') && remembered && targetSettings[remembered]) {
         targets.value = remembered;
-        show(remembered);
+        show(remembered, query.get('layout') || '');
       }
     }
     if (layouts) {
@@ -237,7 +255,6 @@
           );
         }
         show(active);
-        drupalStale = true;
         refreshDrupal();
       });
     }

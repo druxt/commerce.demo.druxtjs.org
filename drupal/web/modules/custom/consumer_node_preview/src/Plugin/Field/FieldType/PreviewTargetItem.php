@@ -28,12 +28,12 @@ class PreviewTargetItem extends FieldItemBase {
     $properties['label'] = DataDefinition::create('string')
       ->setLabel(t('Label'))
       ->setRequired(TRUE)
-      ->addConstraint('NotBlank')
+      ->addConstraint('NotBlank', ['normalizer' => 'trim'])
       ->addConstraint('Length', ['max' => 255]);
     $properties['url'] = DataDefinition::create('string')
       ->setLabel(t('URL template'))
       ->setRequired(TRUE)
-      ->addConstraint('NotBlank')
+      ->addConstraint('NotBlank', ['normalizer' => 'trim'])
       ->addConstraint('Length', ['max' => 2048])
       ->addConstraint('ConsumerPreviewTargetUrl');
     return $properties;

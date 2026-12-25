@@ -34,6 +34,7 @@ const start = ({ session = {} } = {}) => {
     send: (type, channel, payload) => sent.push({ type, channel, payload }),
   }
   const store = {
+    state: { catalogue: { items: [] } },
     dispatch: async (action) => action === 'cart/load' && loads.push(action),
     subscribeAction: (fn) => actions.push(fn),
     getters: {},
@@ -53,7 +54,7 @@ const start = ({ session = {} } = {}) => {
       .forEach((entry) => entry.fn({ type, channel, payload }))
   const change = (verb, title) =>
     actions.forEach((fn) => fn({ type: 'cart/changed', payload: { verb, title } }))
-  return { live, loads, sent, left, session, $sockets, hear, change }
+  return { store, live, loads, sent, left, session, $sockets, hear, change }
 }
 
 test('a member that reconnects reads the cart once it is back in the room', async () => {
@@ -201,4 +202,23 @@ test('an item that moved to an own cart before the checkout was heard ends the r
   assert.equal(tab.live.room.code, '')
   assert.deepEqual(tab.left, ['cart:ABC234'])
   assert.deepEqual(tab.sent, [])
+})
+
+test('a product is new only to a tab that had read the catalogue before', async () => {
+  const { live, store, hear } = start()
+  const reads = [
+    ['hat', 'mug'],
+    ['hat', 'mug', 'ball'],
+  ]
+  store.dispatch = async (action) => {
+    if (action === 'catalogue/reload')
+      store.state.catalogue.items = reads.shift().map((id) => ({ id }))
+  }
+  const settled = () => new Promise((resolve) => setImmediate(resolve))
+  hear('products', 'catalogue:live')
+  await settled()
+  assert.deepEqual(live.catalogue.arrived, {})
+  hear('products', 'catalogue:live')
+  await settled()
+  assert.deepEqual(Object.keys(live.catalogue.arrived), ['ball'])
 })

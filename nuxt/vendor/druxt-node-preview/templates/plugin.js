@@ -18,6 +18,9 @@ export default ({ app, store }, inject) => {
   // The type and id of every resource the preview put in the Druxt store.
   const seeded = []
 
+  // How many times a preview has been left, so a late answer can tell.
+  let left = 0
+
   if (!store.hasModule('druxtNodePreview')) {
     store.registerModule('druxtNodePreview', {
       namespaced: true,
@@ -39,11 +42,14 @@ export default ({ app, store }, inject) => {
   // resource. Druxt then fetches the saved one.
   if (app.router) {
     app.router.beforeEach((to, from, next) => {
-      if (from.name === 'druxt-node-preview' && to.name !== 'druxt-node-preview' && seeded.length) {
-        for (const { type, id } of seeded.splice(0)) {
-          store.commit('druxt/flushResource', { type, id })
+      if (from.name === 'druxt-node-preview' && to.name !== 'druxt-node-preview') {
+        left++
+        if (seeded.length) {
+          for (const { type, id } of seeded.splice(0)) {
+            store.commit('druxt/flushResource', { type, id })
+          }
+          store.commit('druxtNodePreview/stop')
         }
-        store.commit('druxtNodePreview/stop')
       }
       next()
     })
@@ -84,7 +90,41 @@ export default ({ app, store }, inject) => {
     'Preview request failed with HTTP ' + status + ' for ' + url + (body ? ': ' + String(body).slice(0, 300) : '')
   )
 
+  const originOf = (url) => {
+    try {
+      return new URL(url, window.location.origin).origin
+    }
+    catch (e) {
+      return null
+    }
+  }
+
+  /**
+   * Whether an endpoint is on this site or on its Drupal.
+   *
+   * The endpoint comes from the URL, so anyone can write one. The page renders
+   * what it answers, markup included, so another host must never be asked.
+   *
+   * @param {string} endpoint - The endpoint.
+   *
+   * @returns {boolean} Whether to request it.
+   */
+  const trusted = (endpoint) => {
+    const { baseUrl } = (app.$druxt || {}).options || {}
+    return [window.location.origin, baseUrl && originOf(baseUrl)].filter(Boolean).includes(originOf(endpoint))
+  }
+
   const plugin = {
+    /**
+     * Starts a visit to the preview page.
+     *
+     * @returns {Function} Whether the editor is still on it.
+     */
+    visit: () => {
+      const started = left
+      return () => left === started
+    },
+
     /**
      * Returns the Nuxt layout for a requested layout name.
      *
@@ -126,6 +166,9 @@ export default ({ app, store }, inject) => {
      * @returns {object} The JSON:API document.
      */
     fetch: async (endpoint) => {
+      if (!trusted(endpoint)) {
+        throw new Error('The preview address is not on this site or its Drupal, so it was not loaded.')
+      }
       const url = withInclude(endpoint)
       const headers = { Accept: 'application/vnd.api+json' }
       const client = (app.$druxt || {}).axios
