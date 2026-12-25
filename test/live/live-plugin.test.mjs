@@ -100,8 +100,38 @@ test('what the room was not told while the connection was down is told once it i
     },
     { type: 'placed', channel: 'cart:ABC234', payload: { uuid: 'order-1' } },
   ])
+  // The hub sends each back to the whole room, and then nothing is left to tell.
+  tab.hear('changed', 'cart:ABC234', { by: 'me', what: { verb: 'added', title: 'Knit Hat' } })
+  tab.hear('closed', 'cart:ABC234', { uuid: 'order-1', number: '21', by: 'me' })
   tab.hear('token', 'cart:ABC234', { token: 'shared', owner: 'them' })
   assert.equal(tab.sent.length, 2)
+})
+
+test('a message lost on a closing connection is sent again', async () => {
+  const tab = await inRoom()
+  // The browser says a closing socket is connected until it has closed.
+  tab.change('added', 'Knit Hat')
+  tab.change('added', 'Scarf')
+  tab.hear('changed', 'cart:ABC234', { by: 'me', what: { verb: 'added', title: 'Knit Hat' } })
+  tab.sent.length = 0
+  tab.$sockets.state.connected = false
+  tab.$sockets.state.connected = true
+  tab.hear('token', 'cart:ABC234', { token: 'shared', owner: 'them' })
+  assert.deepEqual(
+    tab.sent.map(({ type, payload }) => [type, payload.what.title]),
+    [['changed', 'Scarf']]
+  )
+})
+
+test('a checkout the hub could not check is told again', async () => {
+  const tab = await inRoom()
+  tab.live.placedInRoom('order-1')
+  tab.hear('error', 'cart:ABC234', { message: 'That order is not this cart.' })
+  tab.hear('token', 'cart:ABC234', { token: 'shared', owner: 'them' })
+  assert.deepEqual(
+    tab.sent.map(({ type }) => type),
+    ['placed', 'placed']
+  )
 })
 
 test('what a room was not told is not told to the next one', async () => {

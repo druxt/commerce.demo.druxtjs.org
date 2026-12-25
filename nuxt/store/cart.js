@@ -108,15 +108,23 @@ export const lendCart = (order) => {
   if (order && token) writeJson(LENT_KEY, { order, token })
 }
 
+/** The order a token's cart became, or the cart lent to a room with it. */
+const orderOf = (token) => {
+  const lent = readJson(LENT_KEY) || {}
+  if (lent.token === token) return lent.order
+  const orders = { ...(readJson(ORDERS_KEY) || {}), ...proofs }
+  return Object.keys(orders).find((id) => orders[id] === token)
+}
+
 /**
- * The cart an added line is in, when that is not the one lent to a room but a
- * new one on the same token. Drupal starts it if the lent cart was bought
- * after it was checked.
+ * The cart an added line is in, when that is not the shared one but a new one
+ * on the token it was sent with. Drupal starts it if the shared cart was
+ * bought first, which this browser may hear of before the line's answer.
  */
-const strayCart = (line) => {
-  const { order, token } = readJson(LENT_KEY) || {}
+const strayCart = (line, token) => {
+  const order = token && orderOf(token)
   const { id } = (((line.relationships || {}).order_id || {}).data) || {}
-  return id && order && id !== order && token === cartToken() ? { id, order } : null
+  return id && order && id !== order ? { id, order } : null
 }
 
 /**
@@ -255,22 +263,23 @@ export const actions = {
         })
         return (body.data || [])[0] || {}
       }
+      const token = cartToken()
       let line = await put()
-      const stray = strayCart(line)
+      const stray = strayCart(line, token)
       if (stray) {
         // Taken out again, and put in a cart that no guest has the token of.
         await request(this.$druxt.axios, `${API}/carts/${stray.id}/items`, {
           method: 'DELETE',
           body: JSON.stringify({ data: [{ type: line.type, id: line.id }] }),
+          token,
         })
-        retireToken(stray.order)
+        if (cartToken() === token) retireToken(stray.order)
         line = await put()
       }
       // The line's own title, which is how the cart lists it.
       dispatch('changed', { verb: 'added', title: (line.attributes || {}).title || title || 'an item' })
       await dispatch('load')
       // The cart shows itself with the new line.
-      // open: the drawer would cover it, and the button there says Added.
       commit('setDrawer', true)
     } catch (error) {
       commit('setError', error.message)

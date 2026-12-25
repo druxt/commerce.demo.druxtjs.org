@@ -70,11 +70,17 @@ export default (context, inject) => {
 
   const channelOf = () => `cart:${room.code}`
 
-  // What the room is still to be told: a message on a closed socket is lost.
+  // What the room is still to hear. A message on a closed or closing socket is
+  // lost without a word, so each waits for the hub to send it back, and is sent
+  // again when the tab is back in the room.
   let untold = {}
   const tellRoom = (type, payload) => {
+    const { times = 0 } = untold[type] || {}
+    untold[type] = { payload, times: times + 1 }
     if ($sockets.state.connected) $sockets.send(type, channelOf(), payload)
-    else untold[type] = payload
+  }
+  const heardBack = (type) => {
+    if (untold[type] && --untold[type].times < 1) delete untold[type]
   }
 
   const resetRoom = () => {
@@ -114,13 +120,14 @@ export default (context, inject) => {
     const { by, byName, what } = m.payload
     room.names = { ...room.names, [by]: byName }
     if (what && what.title) room.added = { ...room.added, [what.title]: by }
-    if (by === $sockets.state.id) return
+    if (by === $sockets.state.id) return heardBack('changed')
     room.lastChange = { by, byName, what, at: Date.now() }
     store.dispatch('cart/load')
   })
 
   $sockets.on('closed', (m) => {
     if (!room.code || m.channel !== channelOf()) return
+    untold = {}
     room.closed = { number: m.payload.number, by: m.payload.by, byName: m.payload.byName, at: Date.now() }
     // The room's token bought this order and buys nothing else.
     store.dispatch('cart/placed', m.payload.uuid)
@@ -152,7 +159,7 @@ export default (context, inject) => {
     store.dispatch('cart/load')
     const waiting = untold
     untold = {}
-    for (const type of Object.keys(waiting)) tellRoom(type, waiting[type])
+    for (const type of Object.keys(waiting)) tellRoom(type, waiting[type].payload)
   })
 
   // What this tab changes, the room hears. The store says so when Drupal has
@@ -231,6 +238,7 @@ export default (context, inject) => {
         const offRoom = $sockets.on('room', (m) => {
           if (m.channel !== 'cart:new') return
           done()
+          untold = {}
           room.code = m.payload.code
           room.owner = $sockets.state.id
           room.you = $sockets.state.id
@@ -276,6 +284,7 @@ export default (context, inject) => {
           done()
           if (room.code) $sockets.leave(channelOf())
           adoptToken(m.payload.token)
+          untold = {}
           room.code = code
           room.owner = m.payload.owner
           room.you = $sockets.state.id
