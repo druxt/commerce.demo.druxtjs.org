@@ -309,7 +309,15 @@ export const main = async (argv, parts = {}) => {
     ? await use.spare(asked.port + 1, drupal.mock ? [drupal.port] : [])
     : null
   const front = inner
-    ? await use.hold({ port: asked.port, host: asked.host, inner, name: PRESET }).catch(() => null)
+    ? await use
+        .hold({
+          port: asked.port,
+          host: asked.host,
+          inner,
+          // Named apart, so a shop on a real Drupal is not taken for the mock.
+          name: drupal.mock ? PRESET : `${PRESET} on Drupal`,
+        })
+        .catch(() => null)
     : null
   const group = use.together()
 
@@ -330,9 +338,8 @@ export const main = async (argv, parts = {}) => {
       NODE_OPTIONS: [process.env.NODE_OPTIONS, legacy && '--openssl-legacy-provider']
         .filter(Boolean)
         .join(' '),
-      // Colour is for Nuxt's badge, which scripts/badge.js shows there.
       ...(process.versions.webcontainer ? { CI: 'true', FORCE_COLOR: '1' } : {}),
-      // For the badge: Nuxt's own port is behind the page. With no page it is
+      // For scripts/badge.js: Nuxt's own port is behind the page. With no page it is
       // empty, so one set in the shell is not taken for this demo's.
       DEMO_URL: front ? address(asked) : '',
       // What nuxt.config.js reads: the Drupal that was named, or the mock.

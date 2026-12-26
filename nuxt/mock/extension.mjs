@@ -4,7 +4,8 @@
  *
  * Each cart belongs to the `Commerce-Cart-Token` it was made with, as in
  * Commerce API, so a browser that holds another's token shops in the same
- * cart. Prices and titles come from the recorded catalogue. The answers have
+ * cart. A browser that sends none, as one that keeps no storage, is told apart
+ * by a cookie, as it is by Drupal's session. Prices and titles come from the recorded catalogue. The answers have
  * the shape a real Commerce 3.4 gives. They are kept in memory, and go when
  * the mock stops. No tax, promotion or delivery rate is worked out: the
  * recorded store has none for these products.
@@ -47,7 +48,15 @@ const orders = (state) => {
   if (!state.has('commerce:orders')) state.set('commerce:orders', new Map())
   return state.get('commerce:orders')
 }
-const tokenOf = ({ headers }) => headers['commerce-cart-token'] || headers['Commerce-Cart-Token'] || 'anonymous'
+const COOKIE = 'mock_cart'
+const cookieOf = ({ headers }) => (new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(headers.cookie || '') || [])[1]
+/** Whose cart a request is about: its token's, its cookie's, or nobody's yet. */
+const tokenOf = (request) => {
+  const token = request.headers['commerce-cart-token'] || request.headers['Commerce-Cart-Token']
+  if (token) return token
+  const cookie = cookieOf(request)
+  return cookie && `cookie:${cookie}`
+}
 const cartOf = (request) =>
   [...orders(request.state).values()].find((o) => o.state === 'draft' && o.token === tokenOf(request))
 /** The order a path names, for the browser whose cart it is or was. */
@@ -142,9 +151,11 @@ const add = (request) => {
   if (missing) return invalid(`The entity ${(missing.line || {}).id} does not exist.`)
 
   let order = cartOf(request)
+  let owner
   if (!order) {
     const created = now(request)
-    order = { id: randomUUID(), token: tokenOf(request), number: null, state: 'draft', email: null, items: [], created, changed: created, placed: null, billing_information: null, shipping_information: null, payment_instrument: null }
+    if (!tokenOf(request)) owner = randomUUID()
+    order = { id: randomUUID(), token: owner ? `cookie:${owner}` : tokenOf(request), number: null, state: 'draft', email: null, items: [], created, changed: created, placed: null, billing_information: null, shipping_information: null, payment_instrument: null }
     orders(request.state).set(order.id, order)
   }
   const changed = found.map(({ line, variation }) => {
@@ -166,7 +177,9 @@ const add = (request) => {
     return item
   })
   order.changed = now(request)
-  return reply(200, { data: changed.map((item) => itemResource(order, item)) })
+  const answered = reply(200, { data: changed.map((item) => itemResource(order, item)) })
+  if (owner) answered.headers['set-cookie'] = `${COOKIE}=${owner}; Path=/; HttpOnly; SameSite=Lax`
+  return answered
 }
 
 const setQuantity = (request) => {

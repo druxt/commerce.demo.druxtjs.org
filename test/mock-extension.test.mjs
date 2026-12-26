@@ -67,3 +67,65 @@ test('everything else is answered from the recording', () => {
     assert.equal(ask(path, options).answer, 'recorded', path)
   }
 })
+
+/** A browser that shops on the mock, with the cart token or the cookies it holds. */
+const shopper = (state, token) => {
+  const cookies = {}
+  return async (route, path, data) => {
+    const url = new URL(path, ORIGIN)
+    const params = { order: url.pathname.split('/')[3] }
+    const answer = await extension.routes[route]({
+      url,
+      params,
+      state,
+      now: () => 0,
+      headers: {
+        ...(token && { 'commerce-cart-token': token }),
+        cookie: Object.entries(cookies)
+          .map((pair) => pair.join('='))
+          .join('; '),
+      },
+      body: JSON.stringify({ data }),
+      drupal: {
+        handle: () => ({
+          status: 200,
+          body: {
+            data: {
+              type: 'product-variation--physical',
+              id: 'v1',
+              attributes: { title: 'Lamp', price: { number: '10.00' } },
+            },
+          },
+        }),
+      },
+    })
+    const [, name, value] = /^([^=]+)=([^;]+)/.exec(answer.headers['set-cookie'] || '') || []
+    if (name) cookies[name] = value
+    return { status: answer.status, ...JSON.parse(answer.body) }
+  }
+}
+const LAMP = [{ type: 'product-variation--physical', id: 'v1' }]
+
+test('browsers with no cart token each have a cart of their own', async () => {
+  const state = new Map()
+  const [first, second] = [shopper(state), shopper(state)]
+  assert.deepEqual((await first('GET /jsonapi/carts', '/jsonapi/carts')).data, [])
+  await first('POST /jsonapi/cart/add', '/jsonapi/cart/add', LAMP)
+  await first('POST /jsonapi/cart/add', '/jsonapi/cart/add', LAMP)
+  const { data } = await first('GET /jsonapi/carts', '/jsonapi/carts')
+  assert.equal(data.length, 1)
+  assert.equal(data[0].attributes.total_price.formatted, '$20.00')
+
+  assert.deepEqual((await second('GET /jsonapi/carts', '/jsonapi/carts')).data, [])
+  const order = `/jsonapi/checkout/${data[0].id}`
+  assert.equal((await second('GET /jsonapi/checkout/:order', order)).status, 403)
+  assert.equal((await first('GET /jsonapi/checkout/:order', order)).status, 200)
+})
+
+test('browsers that hold the same cart token share its cart', async () => {
+  const state = new Map()
+  await shopper(state, 'room')('POST /jsonapi/cart/add', '/jsonapi/cart/add', LAMP)
+  const { data } = await shopper(state, 'room')('GET /jsonapi/carts', '/jsonapi/carts')
+  assert.equal(data.length, 1)
+  assert.deepEqual((await shopper(state, 'other')('GET /jsonapi/carts', '/jsonapi/carts')).data, [])
+})

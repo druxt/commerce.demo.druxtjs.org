@@ -15,6 +15,8 @@ This repository is Druxt's Commerce example, a Commerce Kickstart shop with a Dr
 
 ## Before you push
 
+These checks need Node 22.18 or newer. The shop itself runs on Node 16.
+
 | Command                | What it checks                                               |
 | ---------------------- | ------------------------------------------------------------ |
 | `npm run lint:js`      | ESLint, over the scripts, the tests and the console's server |
