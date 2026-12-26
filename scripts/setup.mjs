@@ -77,7 +77,7 @@ function checkPrerequisites() {
   if (miseAvailable()) {
     console.error('mise users: run `mise install` in this repository to get PHP 8.4 + Node.')
   }
-  console.error('Prefer containers? See README.md for the DDEV workflow.')
+  console.error('Prefer a container? See docs/development.md for the dev container.')
   exitWithError('Setup cannot continue.')
 }
 
