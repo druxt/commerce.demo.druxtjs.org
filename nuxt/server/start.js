@@ -21,6 +21,8 @@ const { previewRoute } = require('../lib/site')
 const liveHandlers = require('./live/handlers')
 const { nameFor } = require('./live/names')
 const { createDrupalProxy, isDrupalPath, waitForDrupal } = require('./drupal')
+const { isReadable } = require('./readable')
+const { closeOthers } = require('./upgrades')
 const { createStartingHandler } = require('./starting')
 
 const rootDir = path.join(__dirname, '..')
@@ -277,6 +279,10 @@ let sockets = null
 let purge = null
 
 const server = http.createServer((req, res) => {
+  if (!isReadable(req.url)) {
+    res.writeHead(400)
+    return res.end()
+  }
   if (purge && req.url.split('?')[0] === '/_live/purge') return purge(req, res)
   if (isDrupalPath(req.url)) return drupal(req, res)
   if (req.url === '/_regenerate') return regenerate(req, res)
@@ -288,6 +294,7 @@ const server = http.createServer((req, res) => {
   }
   return (distDir ? serveStatic : starting)(req, res)
 })
+closeOthers(server, '/_live')
 
 const main = async () => {
   // Builds left by an earlier run are never served again.

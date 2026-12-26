@@ -80,6 +80,8 @@ async function main() {
     return nuxt.render(req, res)
   })
   server.on('upgrade', (req, socket, head) => {
+    // Node has let go of this socket. A reset nobody listens for is thrown, and ends the process.
+    socket.on('error', () => {})
     if (req.url.split('?')[0] === LIVE_PATH) live.ws(req, socket, head)
     else socket.destroy()
   })
