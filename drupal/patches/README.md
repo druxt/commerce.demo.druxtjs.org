@@ -1,9 +1,10 @@
 # Local patches
 
-Patches kept in the repo rather than referenced by URL, because each is a
-reworked version of work that is still open upstream. Each is a replacement for
-what is on its issue, not a parallel fix, and is intended to be offered back once
-it has proven itself here.
+Patches kept in the repo rather than referenced by URL. A merge request's diff
+URL changes with every push to it, and with `composer-exit-on-patch-failure` on,
+a push upstream could break `composer install` or apply code nobody reviewed
+here. Some rework an upstream patch and go back to their issue once they work
+here. Others copy a merge request's diff as it stood.
 
 ## `2942975-layout-builder-jsonapi-drupal11.patch`
 

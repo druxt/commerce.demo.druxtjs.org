@@ -1,25 +1,27 @@
 <template>
-  <section class="wrap py-12 flex flex-col gap-6">
-    <div class="flex flex-wrap items-baseline justify-between gap-3">
-      <h2 class="text-3xl">Latest from our blog</h2>
-      <NuxtLink to="/blog" class="text-sm text-accent hover:underline">Go to blog &rarr;</NuxtLink>
+  <!-- The section around it sets the width, so there is none here. The heading,
+       link and gaps are the product rail's. -->
+  <section class="flex flex-col gap-5">
+    <div class="flex flex-wrap items-baseline justify-between gap-4">
+      <h2 class="text-[clamp(21px,3vw,26px)]">Latest from our blog</h2>
+      <NuxtLink to="/blog" class="text-14px font-600 text-accent">Go to blog &rarr;</NuxtLink>
     </div>
 
-    <div v-if="posts.length" class="grid gap-4 md:grid-cols-3">
+    <div v-if="posts.length" class="grid gap-[clamp(12px,1.6vw,20px)] md:grid-cols-3">
       <NuxtLink
         v-for="post in posts"
         :key="post.id"
         :to="post.path"
-        class="card overflow-hidden flex flex-col group hover:border-line-2 transition-colors duration-150"
+        class="bg-paper border border-line overflow-hidden flex flex-col group hover:border-line-2 transition-colors duration-150"
       >
-        <div class="aspect-4/3 bg-paper-3 overflow-hidden">
-          <img v-if="post.image" :src="post.image" :alt="post.title" loading="lazy" class="w-full h-full object-cover">
+        <div class="aspect-[4/3] bg-paper-3 overflow-hidden">
+          <img v-if="post.image" :src="post.image" alt="" loading="lazy" class="w-full h-full object-cover">
           <div v-else class="w-full h-full flex items-center justify-center label-mono">no image</div>
         </div>
-        <div class="p-4 flex flex-col gap-2 border-t border-line">
-          <p class="label-mono">{{ post.date }}</p>
+        <div class="p-3.5 flex flex-col gap-1.5">
+          <p class="font-mono text-10px tracking-wider uppercase text-ink-3">{{ post.date }}</p>
           <h3 class="text-15px font-600 leading-snug group-hover:underline">{{ post.title }}</h3>
-          <p v-if="post.summary" class="text-13px text-ink-2">{{ post.summary }}</p>
+          <p v-if="post.summary" class="text-13px leading-relaxed text-ink-2">{{ post.summary }}</p>
         </div>
       </NuxtLink>
     </div>
@@ -30,6 +32,7 @@
 
 <script>
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
+import { postDate } from '~/lib/dates'
 
 export default {
   name: 'DruxtLayoutBuilderViewsBlockBlogLatestBlogBlock',
@@ -68,9 +71,7 @@ export default {
         title: attrs.title,
         path: (attrs.path || {}).alias || `/node/${attrs.drupal_internal__nid}`,
         summary: (attrs.body || {}).summary || '',
-        date: attrs.created
-          ? new Date(attrs.created).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
-          : '',
+        date: postDate(attrs.created),
         image: (((file || {}).attributes || {}).uri || {}).url || '',
       }
     })

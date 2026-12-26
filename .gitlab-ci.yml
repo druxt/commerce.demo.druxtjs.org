@@ -215,8 +215,11 @@ build:
   extends: .php-node-setup
   stage: build
   script:
-    # Validate and install Composer dependencies.
-    - cd drupal && composer validate --strict && composer install --no-interaction --no-progress
+    # Validate and install Composer dependencies. One command a line: a
+    # shell does not stop when an early part of an && chain fails.
+    - cd drupal
+    - composer validate --strict
+    - composer install --no-interaction --no-progress
 
     # Install Nuxt dependencies. Not `npm run build` - Druxt fetches the
     # JSON:API index at build time, so building needs a live Drupal
@@ -226,7 +229,11 @@ build:
 
     # The operator console builds without Drupal, so it builds here, on the
     # Node its own .nvmrc names: its lock file is npm 10's.
-    - cd ../operator && nvm install && nvm use && npm ci && NODE_OPTIONS=--openssl-legacy-provider npm run build
+    - cd ../operator
+    - nvm install
+    - nvm use
+    - npm ci
+    - NODE_OPTIONS=--openssl-legacy-provider npm run build
   artifacts:
     paths:
       - drupal/vendor

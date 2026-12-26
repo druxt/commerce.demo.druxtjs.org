@@ -12,6 +12,7 @@
     "serve": "node server/start.js"
   },
   "dependencies": {
+    "@druxt-contrib/node-preview": "^0.1.0",
     "@druxt-contrib/sockets": "file:vendor/druxt-sockets",
     "@druxt/demo": "file:vendor/druxt-demo",
     "axios": "^0.34.0",

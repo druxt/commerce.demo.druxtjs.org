@@ -31,26 +31,32 @@ export default {
       return Object.keys(this.settings.regions_classes || { blb_region_col_1: '' })
     },
 
-    // Slot names are `component-<index>`, so each region needs the indices of
-    // the components assigned to it, in weight order.
+    // The layout builder names each slot by its component's uuid, so each
+    // region lists the uuids assigned to it, in weight order.
     slotsByRegion() {
-      const components = this.section.components || []
+      const components = Object.values(this.section.components || {})
       return this.regions.reduce((acc, region) => {
         acc[region] = components
-          .map((component, index) => ({ component, index }))
-          .filter(({ component }) => (component.region || this.regions[0]) === region)
-          .sort((a, b) => (a.component.weight || 0) - (b.component.weight || 0))
-          .map(({ index }) => `component-${index}`)
+          .filter((component) => (component.region || this.regions[0]) === region)
+          .sort((a, b) => (a.weight || 0) - (b.weight || 0))
+          .map((component) => component.uuid)
         return acc
       }, {})
     },
 
-    containerClass: ({ settings }) => settings.container || 'container',
+    // Drupal's contained row takes the shop's own page width, so a section
+    // lines up with the header and the products. A full-bleed one keeps its
+    // setting.
+    containerClass: ({ settings }) => {
+      const container = settings.container || 'container'
+      return container === 'container' ? 'wrap' : container
+    },
 
     rowClass: ({ settings }) => ['row', settings.remove_gutters === '1' ? 'g-0' : '']
       .filter(Boolean).join(' '),
 
-    sectionClass: ({ settings }) => settings.section_classes || '',
+    // A section Drupal gives no class of its own still gets the page's rhythm.
+    sectionClass: ({ settings }) => settings.section_classes || 'layout-section',
   },
 
   methods: {

@@ -4,9 +4,12 @@ import { registerHooks } from 'node:module'
 
 // The plugin's own imports, as Nuxt resolves them.
 const VUE = 'data:text/javascript,export default { observable: (value) => value }'
+// The catalogue's query builder, which these tests never call.
+const PARAMS = 'data:text/javascript,export class DrupalJsonApiParams {}'
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === 'vue') return { url: VUE, shortCircuit: true }
+    if (specifier === 'drupal-jsonapi-params') return { url: PARAMS, shortCircuit: true }
     if (specifier === '~/store/cart')
       return next(new URL('../../nuxt/store/cart.js', import.meta.url).href, context)
     return next(specifier, context)
@@ -14,6 +17,7 @@ registerHooks({
 })
 const { default: plugin } = await import('../../nuxt/plugins/live.client.js')
 const { dropToken } = await import('../../nuxt/store/cart.js')
+const catalogueStore = await import('../../nuxt/store/catalogue.js')
 
 /** The plugin on a socket that only records, and a store that only records. */
 const start = ({ session = {} } = {}) => {
@@ -34,6 +38,7 @@ const start = ({ session = {} } = {}) => {
     send: (type, channel, payload) => sent.push({ type, channel, payload }),
   }
   const store = {
+    state: { catalogue: catalogueStore.state() },
     dispatch: async (action) => action === 'cart/load' && loads.push(action),
     subscribeAction: (fn) => actions.push(fn),
     getters: {},
@@ -53,7 +58,7 @@ const start = ({ session = {} } = {}) => {
       .forEach((entry) => entry.fn({ type, channel, payload }))
   const change = (verb, title) =>
     actions.forEach((fn) => fn({ type: 'cart/changed', payload: { verb, title } }))
-  return { live, loads, sent, left, session, $sockets, hear, change }
+  return { store, live, loads, sent, left, session, $sockets, hear, change }
 }
 
 test('a member that reconnects reads the cart once it is back in the room', async () => {
@@ -201,4 +206,38 @@ test('an item that moved to an own cart before the checkout was heard ends the r
   assert.equal(tab.live.room.code, '')
   assert.deepEqual(tab.left, ['cart:ABC234'])
   assert.deepEqual(tab.sent, [])
+})
+
+// A tab whose reads of the catalogue answer with these products, in turn.
+const shelves = (...reads) => {
+  const tab = start()
+  const catalogue = tab.store.state.catalogue
+  const read = () =>
+    catalogueStore.mutations.setItems(
+      catalogue,
+      reads.shift().map((id) => ({ id }))
+    )
+  tab.store.dispatch = async (action) => {
+    if (action !== 'catalogue/reload') return
+    catalogueStore.mutations.unload(catalogue)
+    read()
+  }
+  const change = async () => {
+    tab.hear('products', 'catalogue:live')
+    await new Promise((resolve) => setImmediate(resolve))
+    return Object.keys(tab.live.catalogue.arrived)
+  }
+  return { read, change }
+}
+
+test('a product is new only to a tab that had read the catalogue before', async () => {
+  const { change } = shelves(['hat', 'mug'], ['hat', 'mug', 'ball'])
+  assert.deepEqual(await change(), [])
+  assert.deepEqual(await change(), ['ball'])
+})
+
+test('the first product in a catalogue that was read empty is new', async () => {
+  const { read, change } = shelves([], ['hat'])
+  read()
+  assert.deepEqual(await change(), ['hat'])
 })
