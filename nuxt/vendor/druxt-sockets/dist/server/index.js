@@ -66,6 +66,15 @@ const addressOf = (req) =>
   (req.socket || {}).remoteAddress ||
   ''
 
+/** The URL a request asks for, or null: `//` is a path a client may send. */
+const urlOf = (req) => {
+  try {
+    return new URL(req.url, 'http://localhost')
+  } catch (e) {
+    return null
+  }
+}
+
 /**
  * Attach to an HTTP server. `handlers` maps channel kinds to handlers (see
  * the hub); `drupalUrl` is where a signed-in visitor's token is checked.
@@ -122,8 +131,11 @@ function attachSockets(
   }
 
   const onUpgrade = (req, socket, head) => {
-    const url = new URL(req.url, 'http://localhost')
-    if (url.pathname !== path) return
+    // Node has let go of this socket. An error nobody listens for, such as a
+    // reset connection, is thrown and ends the process, on any path.
+    socket.on('error', () => {})
+    const url = urlOf(req)
+    if (!url || url.pathname !== path) return
     if (!allowOrigin(req)) {
       socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
       return
@@ -134,6 +146,12 @@ function attachSockets(
       return
     }
     perAddress.set(from, (perAddress.get(from) || 0) + 1)
+    // On the socket, not on the WebSocket: a failed handshake has no WebSocket.
+    socket.once('close', () => {
+      const left = (perAddress.get(from) || 1) - 1
+      if (left > 0) perAddress.set(from, left)
+      else perAddress.delete(from)
+    })
     wss.handleUpgrade(req, socket, head, (ws) => {
       const sendFn = (data) => ws.readyState === 1 && ws.send(data)
       const client = hub.connect(sendFn, {
@@ -174,9 +192,6 @@ function attachSockets(
         hub.receive(client, raw)
       })
       ws.on('close', () => {
-        const left = (perAddress.get(from) || 1) - 1
-        if (left > 0) perAddress.set(from, left)
-        else perAddress.delete(from)
         hub.disconnect(client, sendFn)
       })
       ws.on('error', () => {})

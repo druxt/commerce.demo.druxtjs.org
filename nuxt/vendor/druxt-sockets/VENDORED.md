@@ -1,6 +1,6 @@
 # Vendored: @druxt-contrib/sockets
 
-A built copy of the module, carried until it is published.
+A built copy of the module, carried until it is published. Its server has two fixes from the module's own branches: it survives a malformed or reset socket request, and gives a refused one's place in the limit per address back.
 
 | | |
 | --- | --- |

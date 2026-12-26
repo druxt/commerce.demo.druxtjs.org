@@ -23,7 +23,7 @@
     "templates"
   ],
   "dependencies": {
-    "ws": "8.22.0"
+    "ws": "8.23.4"
   },
   "peerDependencies": {
     "druxt": ">=0.21.0"
