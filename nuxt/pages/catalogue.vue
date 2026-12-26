@@ -7,6 +7,11 @@
         matching “{{ query }}”
         <NuxtLink :to="{ query: { ...$route.query, q: undefined } }" class="text-accent ml-1">clear</NuxtLink>
       </p>
+      <!-- The concierge's picks, as a filter the facets clear. -->
+      <p v-if="picks.length" class="inline-flex items-center gap-2 h-8 px-2.5 bg-teal/10 border border-teal/40 rounded font-mono text-11px text-teal">
+        Concierge picks · {{ picks.length }}
+        <NuxtLink :to="{ query: { ...$route.query, picks: undefined } }" class="text-teal underline">clear</NuxtLink>
+      </p>
     </header>
 
     <!-- Below 768px the rail flattens into one scrolling row of pills. -->
@@ -56,14 +61,14 @@
         <div class="grid gap-[clamp(12px,1.4vw,18px)] grid-cols-[repeat(auto-fill,minmax(min(100%,160px),1fr))]">
           <ProductCard
             :id="p.id"
-            v-for="p in results"
-            :key="p.id"
-            :title="p.title"
+            v-for="{ key, title, p, variation } in cards"
+            :key="key"
+            :title="title"
             :path="p.path"
-            :price="p.price"
+            :price="variation ? variation.price : p.price"
             :image="p.image"
             :category="p.category"
-            :variation="p.variations[0]"
+            :variation="variation"
           />
         </div>
 
@@ -79,6 +84,7 @@
 <script>
 import { mapState } from 'vuex'
 import { PRICE_BANDS } from '~/store/catalogue'
+import { seoHead } from '~/utils/seo'
 
 // Facet state lives in the URL, so a filtered catalogue can be shared and the
 // back button undoes a filter. Changing it is a client-side query change: the
@@ -93,12 +99,22 @@ export default {
     await this.$store.dispatch('catalogue/load')
   },
 
-  head: () => ({ title: 'Catalogue' }),
+  head() {
+    return seoHead({
+      origin: this.$config.siteOrigin,
+      // A filtered catalogue is the same page: its canonical drops the query.
+      path: this.$route.path,
+      title: 'Catalogue',
+      description: 'Every product in the store comes from one JSON:API request and is filtered in the browser by Vue.',
+    })
+  },
 
   computed: {
     ...mapState('catalogue', ['items']),
 
     query: ({ $route }) => String($route.query.q || '').trim(),
+
+    picks: ({ $route }) => listOf($route.query.picks),
 
     active: ({ $route }) => Object.fromEntries(GROUPS.map((g) => [g, listOf($route.query[g])])),
 
@@ -137,10 +153,21 @@ export default {
     results() {
       return this.filter()
     },
+
+    // Each result with the variation its card shows and adds: the first, or a
+    // card for each one the concierge picked, named as the edition it is.
+    cards: ({ results, picks }) =>
+      results.flatMap((p) => {
+        const picked = p.variations.filter((v) => picks.includes(v.sku))
+        if (picked.length > 1) return picked.map((v) => ({ key: v.id, title: v.title || p.title, p, variation: v }))
+        return [{ key: p.id, title: p.title, p, variation: picked[0] || p.variations[0] }]
+      }),
   },
 
   methods: {
-    // The catalogue narrowed by the search and every group but `except`.
+    // The catalogue narrowed by the search and every group but `except`. A
+    // group's counts say what a click there gives, and a click lets go of the
+    // concierge's picks, so they are left out as well.
     filter(except) {
       const q = this.query.toLowerCase()
       const tests = {
@@ -148,8 +175,10 @@ export default {
         price: (p, v) => (PRICE_BANDS.find((b) => b.key === v) || { test: () => true }).test(p.amount),
         brand: (p, v) => p.brand === v,
       }
+      const picked = except ? [] : this.picks
       return this.items.filter((p) =>
         (!q || [p.title, p.category, p.brand, p.sku, ...p.collections].join(' ').toLowerCase().includes(q)) &&
+        (!picked.length || p.variations.some((v) => picked.includes(v.sku))) &&
         GROUPS.every((g) => g === except || !this.active[g].length || this.active[g].some((v) => tests[g](p, v)))
       )
     },
@@ -157,7 +186,8 @@ export default {
     toggle(group, value) {
       const current = this.active[group]
       const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value]
-      this.$router.replace({ query: { ...this.$route.query, [group]: next.length ? next.join(',') : undefined } })
+      // Touching a facet lets go of the concierge's picks.
+      this.$router.replace({ query: { ...this.$route.query, picks: undefined, [group]: next.length ? next.join(',') : undefined } })
     },
 
     clear() {

@@ -93,3 +93,6 @@ sw.*
 
 # Vim swap files
 *.swp
+
+# The packed mock this branch runs on.
+!/vendor/mock/*.tgz

@@ -1,3 +1,5 @@
+import { leaveWhenBack } from '../lib/leave.js'
+
 // The demo session this console holds. Opened on the hub with the operator's
 // token, kept in sessionStorage so a reload keeps the code, ended on the hub.
 const KEY = 'operatorSession'
@@ -165,7 +167,13 @@ export const actions = {
   // the next sign-in re-attaches.
   detach({ state, commit }) {
     stopListening()
-    if (state.attached) this.$sockets.leave(`orders:${state.attached}`)
+    if (state.attached) {
+      const channel = `orders:${state.attached}`
+      this.$sockets.leave(channel)
+      if (!this.$sockets.send('leave', channel)) {
+        leaveWhenBack(this.$sockets, [channel], () => channel === `orders:${state.attached}`)
+      }
+    }
     commit('attached', '')
   },
 

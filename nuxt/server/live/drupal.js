@@ -3,6 +3,7 @@
  * hub account, who a bearer token belongs to, and whether a cart token owns
  * an order. Everything takes a `fetch` so tests need no server.
  */
+const fetch = require('../fetch')
 const JSON_API = 'application/vnd.api+json'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -10,7 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const failure = async (res) => {
   const body = await res.json().catch(() => ({}))
   const first = (body.errors || [])[0] || {}
-  return new Error(first.detail || first.title || `Drupal answered ${res.status}`)
+  return Object.assign(new Error(first.detail || first.title || `Drupal answered ${res.status}`), { status: res.status })
 }
 
 /**
@@ -26,7 +27,7 @@ const createHubClient = ({
   clientId,
   clientSecret,
   scope = 'hub',
-  fetch: request = globalThis.fetch,
+  fetch: request = fetch,
 }) => {
   let cached = { token: '', until: 0 }
 
@@ -96,7 +97,7 @@ const createHubClient = ({
  * @param {object} [options] - `fetch`.
  * @returns {Promise<{sub: string, name: string, roles: string[]}|null>}
  */
-const accountOf = async (drupalUrl, bearer, { fetch: request = globalThis.fetch } = {}) => {
+const accountOf = async (drupalUrl, bearer, { fetch: request = fetch } = {}) => {
   if (!bearer || typeof bearer !== 'string' || !/^[\w.-]{20,4096}$/.test(bearer)) return null
   const headers = { Authorization: `Bearer ${bearer}`, Accept: 'application/json' }
   const info = await request(new URL('/oauth/userinfo', drupalUrl), { headers }).catch(() => null)
@@ -124,7 +125,7 @@ const accountOf = async (drupalUrl, bearer, { fetch: request = globalThis.fetch 
  * @param {object} [options] - `fetch`.
  * @returns {Promise<{id: string, number: string, state: string}|null>}
  */
-const orderForToken = async (drupalUrl, uuid, cartToken, { fetch: request = globalThis.fetch } = {}) => {
+const orderForToken = async (drupalUrl, uuid, cartToken, { fetch: request = fetch } = {}) => {
   if (!UUID.test(uuid || '') || !cartToken) return null
   const res = await request(new URL(`/jsonapi/checkout/${uuid}`, drupalUrl), {
     headers: { Accept: JSON_API, 'Commerce-Cart-Token': cartToken },

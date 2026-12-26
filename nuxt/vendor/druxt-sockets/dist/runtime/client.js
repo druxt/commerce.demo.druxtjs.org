@@ -70,7 +70,9 @@ export function createSockets(context, options = {}) {
   const emit = (message) =>
     (handlers.get(message.type) || []).forEach((fn) => fn(message))
   const raw = (message) => {
-    if (socket && socket.readyState === 1) socket.send(JSON.stringify(message))
+    if (!socket || socket.readyState !== 1) return false
+    socket.send(JSON.stringify(message))
+    return true
   }
 
   /** The signed-in editor's token, for the server to check with Drupal. */
@@ -195,8 +197,9 @@ export function createSockets(context, options = {}) {
         exit(channel, 'subs')
       }
     },
+    /** Whether it went out: a closing socket still counts as connected. */
     send(type, channel, payload = {}) {
-      raw({ type, channel, payload })
+      return raw({ type, channel, payload })
     },
     on(type, fn) {
       if (!handlers.has(type)) handlers.set(type, [])

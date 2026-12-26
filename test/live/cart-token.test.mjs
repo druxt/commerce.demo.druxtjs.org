@@ -88,6 +88,7 @@ const shop = (answer) => {
     error: (error) => {
       throw error
     },
+    get: (url) => $druxt.axios.request({ url, method: 'GET' }),
     axios: {
       defaults: { headers: { common } },
       request: async ({ url, method, headers, validateStatus }) => {
@@ -109,7 +110,12 @@ const shop = (answer) => {
     commit: (type, value) => type === 'setError' && value && errors.push(value),
     dispatch: async (type, payload) => store.actions[type].call({ $druxt }, context, payload),
   }
-  return { sent, errors, add: () => context.dispatch('add', { type: 'variation', id: 'v1' }) }
+  return {
+    sent,
+    errors,
+    add: () => context.dispatch('add', { type: 'variation', id: 'v1' }),
+    load: () => context.dispatch('load'),
+  }
 }
 const orderIn = (state) => ({ data: { data: { id: 'order-1', attributes: { state } } } })
 
@@ -216,6 +222,8 @@ test('a cart read before a room was left does not replace the one read after', a
   const $druxt = {
     options: { endpoint: '/jsonapi' },
     addHeaders() {},
+    get: ask,
+    getResource: async (type, id) => ({ data: { type, id, attributes: {} } }),
     axios: { defaults: { headers: { common: {} } }, request: ask },
   }
   const vuex = { $druxt }
@@ -357,4 +365,21 @@ test("a guest's item stays in the shared cart while it is open", async () => {
   await add()
   assert.equal(sent.filter(({ call }) => /add|items/.test(call)).length, 1)
   assert.equal(store.cartToken(), 'shared-4')
+})
+
+test('a tab with no token of its own sends none, not the one of the room it left', async () => {
+  const refuse = () => {
+    throw new Error('blocked')
+  }
+  const blocked = { getItem: refuse, setItem: refuse, removeItem: refuse }
+  globalThis.window = { localStorage: blocked, sessionStorage: blocked }
+  const { sent, load } = shop(() => ({ data: { data: [] } }))
+  store.adoptToken('shared')
+  await load()
+  store.dropToken()
+  await load()
+  assert.deepEqual(
+    sent.map(({ token }) => token),
+    ['shared', undefined]
+  )
 })

@@ -53,6 +53,11 @@ const sessionHandler = ({
       if (s) s.consoles.add(clientId)
       return !!s
     },
+    /** It left the room, and proves itself again when it is back. */
+    dropConsole: (code, clientId) => {
+      const s = sessions.get(code)
+      if (s) s.consoles.delete(clientId)
+    },
     tellConsoles: (code, type, payload) => hubApi && tellConsoles(hubApi, code, type, payload),
     /** An order's state as the hub last saw it. */
     remember: (uuid, order, code) => {
@@ -111,7 +116,8 @@ const sessionHandler = ({
           operatorName: account.name,
           opened: Date.now(),
           visitors: new Set(),
-          consoles: new Set([client.id]),
+          // Its console claims `orders:<code>` next, as every console does.
+          consoles: new Set(),
           orders: new Map(),
         })
         try {
