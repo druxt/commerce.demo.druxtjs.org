@@ -120,7 +120,10 @@ export default {
     slogan: ({ site }) => site.slogan || 'Drupal Commerce Kickstart, served by Nuxt via Druxt',
 
     // The bar's one line.
-    liveNotice: () => 'Live carts, live orders. Fresh every day.',
+    liveNotice: ({ $config }) =>
+      ($config || {}).recorded
+        ? 'Recorded Drupal. No money moves, and nothing is kept.'
+        : 'Live carts, live orders. Fresh every day.',
 
     cartCount: ({ $store }) => $store.getters['cart/count'],
 

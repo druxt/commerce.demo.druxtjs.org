@@ -337,6 +337,8 @@ export const main = async (argv, parts = {}) => {
       DEMO_URL: front ? address(asked) : '',
       // What nuxt.config.js reads: the Drupal that was named, or the mock.
       BASE_URL: drupal.url,
+      // The bar over the shop says which it is.
+      DRUPAL_RECORDED: drupal.mock ? 'true' : '',
     })
   )
   front?.watch()

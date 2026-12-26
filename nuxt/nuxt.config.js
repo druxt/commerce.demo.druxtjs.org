@@ -8,6 +8,9 @@ const { liveOrigin } = require('./lib/site')
 
 const baseUrl = process.env.BASE_URL || ''
 
+// True on the mock: nothing resets daily there, and no Drupal holds an order.
+const recorded = process.env.DRUPAL_RECORDED === 'true'
+
 // The Druxt logo, for the screen Nuxt shows while it builds.
 const logo = readFileSync(resolve(__dirname, 'static/druxt.svg'))
 
@@ -54,6 +57,7 @@ export default async () => ({
     // Where the live socket opens, when not on the page's own host: read when
     // each page generates, so a reused build still names it.
     socketsOrigin: liveOrigin(),
+    recorded,
   },
 
   head: {

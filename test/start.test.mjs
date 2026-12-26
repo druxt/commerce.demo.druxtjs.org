@@ -102,3 +102,26 @@ test('a second launch finds the demo whose mock gave way to it', async () => {
   assert.equal(said.length, 2)
   assert.match(said[0], /already running/)
 })
+
+test('the shop is told whether its Drupal is recorded', async () => {
+  // What Nuxt starts with, given the variables of the shell.
+  const nuxt = async (env) => {
+    let given
+    await main([], {
+      env,
+      log: () => {},
+      running: async () => false,
+      spare: async (port) => port,
+      hold: async () => null,
+      ready: async () => {},
+      together: () => ({ add: () => {} }),
+      command: (name) => [name, []],
+      run: (name, args, extra) => {
+        if (name === 'nuxt') given = extra
+      },
+    })
+    return given
+  }
+  assert.equal((await nuxt({})).DRUPAL_RECORDED, 'true')
+  assert.equal((await nuxt({ DRUXT_BASE_URL: 'http://drupal' })).DRUPAL_RECORDED, '')
+})
