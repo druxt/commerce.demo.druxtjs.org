@@ -28,15 +28,13 @@ export const SETUP_LOCK_DIR = path.join(ROOT, '.setup.lock')
 export const WINDOWS_HELP = [
   'The local PHP backend is not supported on Windows directly.',
   '',
-  'Pick one of these instead - all three run this repo unchanged:',
+  'Pick one of these instead - both run this repo unchanged:',
   '',
   '  - Dev container: open this folder in VS Code and "Reopen in',
   '    Container", or run `devpod up .`. Everything is set up for you.',
   '  - WSL2: clone and run the same commands inside your Linux distro.',
-  '  - DDEV or Lando: start the container backend, put its URL in',
-  '    BASE_URL in .env, then run `npm run setup` for the frontend.',
   '',
-  'See the Windows section of README.md.',
+  'See docs/development.md.',
 ].join('\n')
 
 /**

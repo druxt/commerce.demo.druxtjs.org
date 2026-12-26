@@ -14,7 +14,7 @@
  *
  * The same pipeline is also triggered by `npm install` at the repository
  * root on a fresh checkout (scripts/postinstall.mjs) - that is what
- * makes `npx giget gh:druxt/quickstart-druxt-commerce my-site --install`
+ * makes `npx giget gh:druxt/druxt-example-commerce my-site --install`
  * install everything, not just the (empty) root package.
  */
 
@@ -77,7 +77,7 @@ function checkPrerequisites() {
   if (miseAvailable()) {
     console.error('mise users: run `mise install` in this repository to get PHP 8.4 + Node.')
   }
-  console.error('Prefer containers? See README.md for the DDEV workflow.')
+  console.error('Prefer a container? See docs/development.md for the dev container.')
   exitWithError('Setup cannot continue.')
 }
 

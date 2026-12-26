@@ -13,6 +13,7 @@ Use this as an alternative to DDEV, not a replacement. Pick whichever fits your 
 | `info` | Show the current environment: PHP, Drupal, Composer, and Drush versions, webserver, database. |
 | `demo-snapshot` | Bash. Keep the fresh database and files in the private files directory. Lagoon runs it after each deploy. |
 | `demo-reset` | Bash. Put the database and files back to that snapshot, then ask the storefront to rebuild. Lagoon runs it daily. |
+| `landing-page.php` | Prepares the demo landing page for JSON:API, which reads its blocks, and removes its empty gallery. `provision` runs it. |
 | `helpers.php` | Shared functions the scripts above use. |
 | `etc/php.ini` | Raises `memory_limit`. Drupal installs need more than PHP's 128M default. |
 

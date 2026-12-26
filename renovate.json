@@ -1,6 +1,5 @@
 {
   "extends": ["@nuxtjs"],
-  "ignoreDeps": ["@nuxtjs/storybook"],
   "packageRules": [
     {
       "description": "Lint/dev tooling patch+minor bumps: low risk, nothing shipped to production - safe to auto-merge once CI passes.",

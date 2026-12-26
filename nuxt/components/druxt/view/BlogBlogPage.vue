@@ -65,7 +65,9 @@ export default {
 
   mixins: [DruxtViewsViewMixin],
 
-  data: () => ({ cards: [] }),
+  // The mixin's model starts with no page. Nuxt restores it from the server's
+  // state after a load, and the View would then ask for its first page again.
+  data: () => ({ cards: [], model: null }),
 
   head: () => ({ title: 'Blog' }),
 
@@ -93,6 +95,13 @@ export default {
         tag: ((tag || {}).attributes || {}).name || '',
       }
     })
+  },
+
+  mounted() {
+    // A generated site has one file for the blog, with its first page. Ask for
+    // the page the address names.
+    const page = Number(this.$route.query.page)
+    if (page) this.$emit('input', { filter: {}, page, sort: null })
   },
 
   computed: {
