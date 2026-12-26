@@ -16,14 +16,38 @@ const { isCode } = require('./code')
 const { UUID } = require('./drupal')
 
 const ORDER_TAG = /^commerce_order:(\d+)$/
+const SHIPMENT_TAG = /^commerce_shipment:(\d+)$/
 // commerce_api hides Drupal's internal ids; commerce_demo_live gives the
-// order's back as `order_id`, which is what the purged tag names.
-const ORDER_PATH = (id) =>
-  `/jsonapi/orders/default?filter[order_id]=${encodeURIComponent(id)}&fields[order--default]=order_number,state,field_demo_session`
+// order's and the shipment's back, which is what the purged tags name. The
+// order comes with its shipments, so the state of the first is the order's
+// shipping state.
+const ORDER_FIELDS =
+  'include=shipments&fields[order--default]=order_number,state,field_demo_session,shipments&fields[shipment--default]=state'
+const ORDER_PATH = (id) => `/jsonapi/orders/default?filter[order_id]=${encodeURIComponent(id)}&${ORDER_FIELDS}`
+const ORDER_BY_UUID = (uuid) => `/jsonapi/orders/default/${uuid}?${ORDER_FIELDS}`
+const SHIPMENT_PATH = (id) =>
+  `/jsonapi/shipments/default?filter[shipment_id]=${encodeURIComponent(id)}&fields[shipment--default]=order_id`
+
+/** The order's state and its first shipment's, from an order document. */
+const stateOf = (found, body = {}) => {
+  const attributes = found.attributes || {}
+  const ref = ((((found.relationships || {}).shipments || {}).data) || [])[0]
+  const shipment = ref && (body.included || []).find((r) => r.id === ref.id)
+  return {
+    uuid: found.id,
+    number: attributes.order_number,
+    state: attributes.state,
+    shipment: shipment ? (shipment.attributes || {}).state : null,
+    shipmentId: ref ? ref.id : null,
+  }
+}
 
 const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, log = () => {} } = {}) => {
   // Order rooms: uuid to the client ids that proved the cart token.
   const owners = new Map()
+  // How often each open room was told a state, so a claim that was still
+  // reading Drupal can see that a newer state went out before it.
+  const told = new Map()
   let hubApi = null
 
   const fail = (hub, client, channel, message) =>
@@ -77,7 +101,10 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
       const set = owners.get(uuid)
       if (set) {
         set.delete(client.id)
-        if (!set.size) owners.delete(uuid)
+        if (!set.size) {
+          owners.delete(uuid)
+          told.delete(uuid)
+        }
       }
     },
 
@@ -90,7 +117,21 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
       if (!found) return fail(hub, client, channel, 'That order is not yours to follow.')
       if (!owners.has(uuid)) owners.set(uuid, new Set())
       owners.get(uuid).add(client.id)
-      hub.send(client, 'order:state', channel, { uuid, number: found.number, state: found.state })
+      // Read again as the hub, now that this client hears every change: the
+      // read has the shipment, and a state no older than the claim's.
+      const before = told.get(uuid)
+      let current = null
+      try {
+        const body = await drupal.get(ORDER_BY_UUID(uuid))
+        if (body.data) current = stateOf(body.data, body)
+      } catch (error) {
+        log(`order ${uuid}: shipments not read: ${error.message}`)
+      }
+      if (told.get(uuid) !== before) return
+      const state = { uuid, number: found.number, state: (current && current.state) || found.state }
+      // A failed read leaves the shipment out. Null says there is none.
+      if (current) state.shipment = current.shipment
+      hub.send(client, 'order:state', channel, state)
     },
   }
 
@@ -100,10 +141,22 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
    *
    * @param {string[]} tags - The purged cache tags.
    */
-  const onTags = async (tags = []) => {
-    const ids = tags.map((t) => (ORDER_TAG.exec(t) || [])[1]).filter(Boolean)
-    if (!ids.length || !hubApi) return
-    for (const id of [...new Set(ids)].slice(0, 20)) {
+  const tell = (found, body) => {
+    const payload = stateOf(found, body)
+    if (owners.has(found.id)) told.set(found.id, (told.get(found.id) || 0) + 1)
+    tellRoom(hubApi, found.id, 'order:state', payload)
+    const code = (found.attributes || {}).field_demo_session || registry.sessionOf(found.id)
+    if (code) {
+      registry.remember(found.id, { number: payload.number, state: payload.state, shipment: payload.shipment, shipmentId: payload.shipmentId }, code)
+      registry.tellConsoles(code, 'order:state', payload)
+    }
+  }
+
+  const readTags = async (tags) => {
+    // Read one at a time, however many there are: a bulk change purges many
+    // orders at once, and a cut-off would leave some rooms on the old state.
+    const ids = [...new Set(tags.map((t) => (ORDER_TAG.exec(t) || [])[1]).filter(Boolean))]
+    for (const id of ids) {
       let body
       try {
         body = await drupal.get(ORDER_PATH(id))
@@ -111,17 +164,31 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
         log(`order ${id}: not read after purge: ${error.message}`)
         continue
       }
-      for (const found of body.data || []) {
-        const attributes = found.attributes || {}
-        const payload = { uuid: found.id, number: attributes.order_number, state: attributes.state }
-        tellRoom(hubApi, found.id, 'order:state', payload)
-        const code = attributes.field_demo_session || registry.sessionOf(found.id)
-        if (code) {
-          registry.remember(found.id, { number: payload.number, state: payload.state }, code)
-          registry.tellConsoles(code, 'order:state', payload)
-        }
+      for (const found of body.data || []) tell(found, body)
+    }
+    // A shipment moved on its own: its order's room and consoles hear it.
+    const shipments = [...new Set(tags.map((t) => (SHIPMENT_TAG.exec(t) || [])[1]).filter(Boolean))]
+    for (const id of shipments) {
+      try {
+        const found = await drupal.get(SHIPMENT_PATH(id))
+        const orderRef = ((((found.data || [])[0] || {}).relationships || {}).order_id || {}).data
+        if (!orderRef) continue
+        const body = await drupal.get(ORDER_BY_UUID(orderRef.id))
+        if (body.data) tell(body.data, body)
+      } catch (error) {
+        log(`shipment ${id}: not read after purge: ${error.message}`)
       }
     }
+  }
+
+  // One purge after another: a read that overlaps a newer one could tell its
+  // older state last.
+  let turn = Promise.resolve()
+  const onTags = (tags = []) => {
+    if (!hubApi) return Promise.resolve()
+    const read = () => readTags(tags)
+    turn = turn.then(read, read)
+    return turn
   }
 
   return { orders, order, onTags, owners }

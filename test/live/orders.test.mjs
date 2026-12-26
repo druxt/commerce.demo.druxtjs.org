@@ -167,3 +167,135 @@ test('a console ends its session, and the placed payload carries the total', asy
   assert.equal(s.session.registry.get(code), undefined)
   assert.ok(hub.sent.some((m) => m.to === 'op' && m.type === 'ended'))
 })
+
+test('a shipment purge reaches the order room with the shipment state', async () => {
+  const orderDoc = (shipment) => ({
+    data: [
+      {
+        id: UUID,
+        attributes: { order_number: '12', state: 'fulfillment', field_demo_session: '' },
+        relationships: { shipments: { data: [{ type: 'shipment--default', id: 'ship-1' }] } },
+      },
+    ],
+    included: [{ type: 'shipment--default', id: 'ship-1', attributes: { state: shipment } }],
+  })
+  let shipped = 'ready'
+  const get = async (path) => {
+    if (path.startsWith('/jsonapi/shipments/default?'))
+      return {
+        data: [
+          {
+            id: 'ship-1',
+            relationships: { order_id: { data: { type: 'order--default', id: UUID } } },
+          },
+        ],
+      }
+    if (path.startsWith(`/jsonapi/orders/default/${UUID}`)) {
+      const doc = orderDoc(shipped)
+      return { data: doc.data[0], included: doc.included }
+    }
+    return orderDoc(shipped)
+  }
+  const { hub, order, onTags } = setup(get)
+  const owner = client('v')
+  await hub.enter(order, `order:${UUID}`, owner)
+  await order.message(hub, `order:${UUID}`, owner, 'claim', { token: 'cart-1' })
+  assert.equal(
+    hub.sent.find((m) => m.to === 'v' && m.type === 'order:state').payload.shipment,
+    'ready'
+  )
+  hub.sent.length = 0
+  shipped = 'shipped'
+  await onTags(['commerce_shipment:1'])
+  const moved = hub.sent.find((m) => m.to === 'v' && m.type === 'order:state')
+  assert.equal(moved.payload.shipment, 'shipped')
+  assert.equal(moved.payload.state, 'fulfillment')
+})
+
+test('a purge of many orders and shipments reads every one of them', async () => {
+  const read = []
+  const { hub, order, onTags } = setup(async (path) => {
+    read.push(path)
+    return { data: [] }
+  })
+  await hub.enter(order, `order:${UUID}`, client('v'))
+  const ids = Array.from({ length: 25 }, (_, i) => i + 1)
+  await onTags([
+    ...ids.map((i) => `commerce_order:${i}`),
+    ...ids.map((i) => `commerce_shipment:${i}`),
+  ])
+  assert.equal(read.filter((p) => p.includes('/orders/')).length, 25)
+  assert.equal(read.filter((p) => p.includes('/shipments/')).length, 25)
+})
+
+const orderBody = (state, shipment) => ({
+  data: {
+    id: UUID,
+    attributes: { order_number: '9', state },
+    relationships: { shipments: { data: shipment ? [{ id: 's1' }] : [] } },
+  },
+  included: shipment ? [{ id: 's1', attributes: { state: shipment } }] : [],
+})
+
+test('a claim says no shipment only when Drupal answered, and leaves it out otherwise', async () => {
+  let answer = async () => orderBody('fulfillment')
+  const { hub, order } = setup((path) => answer(path))
+  const v = client('v')
+  await hub.enter(order, `order:${UUID}`, v)
+  await order.message(hub, `order:${UUID}`, v, 'claim', { token: 'cart-1' })
+  assert.equal(hub.sent.pop().payload.shipment, null)
+  answer = async () => {
+    throw new Error('down')
+  }
+  await order.message(hub, `order:${UUID}`, v, 'claim', { token: 'cart-1' })
+  const { payload } = hub.sent.pop()
+  assert.equal(payload.state, 'fulfillment')
+  assert.ok(!('shipment' in payload))
+})
+
+test('a change told while a claim is read is not followed by the older state', async () => {
+  let finish
+  const { hub, order, onTags } = setup((path) =>
+    path.includes('filter')
+      ? Promise.resolve({
+          ...orderBody('completed', 'shipped'),
+          data: [orderBody('completed', 'shipped').data],
+        })
+      : new Promise((resolve) => (finish = resolve))
+  )
+  const v = client('v')
+  await hub.enter(order, `order:${UUID}`, v)
+  const claim = order.message(hub, `order:${UUID}`, v, 'claim', { token: 'cart-1' })
+  while (!finish) await new Promise((resolve) => setImmediate(resolve))
+  await onTags(['commerce_order:9'])
+  finish(orderBody('fulfillment'))
+  await claim
+  const states = hub.sent.filter((m) => m.type === 'order:state').map((m) => m.payload.state)
+  assert.deepEqual(states, ['completed'])
+})
+
+test("a slow read after one purge is not told after the next purge's newer state", async () => {
+  const waiting = []
+  let answer = async () => orderBody('fulfillment')
+  const { hub, order, onTags } = setup((path) => answer(path))
+  const v = client('v')
+  await hub.enter(order, `order:${UUID}`, v)
+  await order.message(hub, `order:${UUID}`, v, 'claim', { token: 'cart-1' })
+  hub.sent.length = 0
+  answer = () => new Promise((resolve) => waiting.push(resolve))
+  const listed = (shipment) => {
+    const body = orderBody('fulfillment', shipment)
+    return { ...body, data: [body.data] }
+  }
+  const settled = () => new Promise((resolve) => setImmediate(resolve))
+  const purges = [onTags(['commerce_order:9']), onTags(['commerce_order:9'])]
+  await settled()
+  // Answered last first where both are out, so an overlap would show.
+  const states = ['ready', 'shipped']
+  for (let n = waiting.length - 1; n >= 0; n--) waiting[n](listed(states[n]))
+  await settled()
+  if (waiting.length > 1 && purges.length) waiting[1](listed('shipped'))
+  await Promise.all(purges)
+  const told = hub.sent.filter((m) => m.type === 'order:state').map((m) => m.payload.shipment)
+  assert.deepEqual(told, ['ready', 'shipped'])
+})
