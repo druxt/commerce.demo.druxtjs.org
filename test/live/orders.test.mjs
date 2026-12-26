@@ -115,6 +115,20 @@ test('a console that leaves a session hears no more of it until it claims it aga
   assert.equal(hub.sent.filter((m) => m.to === 'op' && m.type === 'orders').length, 1)
 })
 
+test('a claim brings the count of visitors who came before it', async () => {
+  const s = setup()
+  const { hub, session, orders } = s
+  const { op, code } = await openSession(s)
+  await hub.enter(session, `session:${code}`, client('v'))
+  await hub.enter(orders, `orders:${code}`, op)
+  await orders.message(hub, `orders:${code}`, op, 'claim', { token: operatorToken })
+  const counts = hub.sent.filter((m) => m.to === 'op' && m.type === 'counts')
+  assert.deepEqual(
+    counts.map((m) => m.payload.visitors),
+    [1]
+  )
+})
+
 test('an order room needs the cart token, and the claim brings the state', async () => {
   const { hub, order } = setup()
   const owner = client('v')

@@ -101,6 +101,8 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
         code,
         orders: [...session.orders.entries()].map(([uuid, o]) => ({ uuid, ...o })),
       })
+      // Visitors who came while Drupal was asked were counted without it.
+      hub.send(client, 'counts', channel, { visitors: registry.visitors(code) })
     },
   }
 

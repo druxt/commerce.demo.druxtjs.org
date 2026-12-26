@@ -2,12 +2,13 @@
 // check when the account changes. Signed out, it hears nothing more of the
 // session.
 export default ({ store }) => {
-  if (store.state.auth && store.state.auth.loggedIn) store.dispatch('session/attach')
+  const follow = (loggedIn) => store.dispatch(loggedIn ? 'session/attach' : 'session/detach')
+  follow((store.state.auth || {}).loggedIn)
   store.watch(
     (s) => (s.auth || {}).loggedIn,
     (loggedIn) => {
       store.commit('operator/reset')
-      store.dispatch(loggedIn ? 'session/attach' : 'session/detach')
+      follow(loggedIn)
     }
   )
 }
