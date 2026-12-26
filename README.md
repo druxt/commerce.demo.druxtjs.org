@@ -1,23 +1,42 @@
-# DruxtSite quickstart - Commerce Kickstart
+# Druxt example: Commerce
 
-> Fully Decoupled Drupal + Nuxt starter-kit for decoupled commerce, built on Centarro's Commerce Kickstart.
+[![CI](https://github.com/druxt/druxt-example-commerce/actions/workflows/ci.yml/badge.svg?branch=1.0.x)](https://github.com/druxt/druxt-example-commerce/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-DruxtSite connects Drupal to Nuxt via JSON:API to provide a framework for building a Fully Decoupled site. This starter-kit pairs it with [Commerce Kickstart](https://www.centarro.io/commerce-kickstart), Centarro's Drupal Commerce distribution, so a `commerce_product`/`commerce_product_variation` catalogue with real demo pricing is available out of the box.
+[Commerce Kickstart](https://www.centarro.io/commerce-kickstart), Centarro's Drupal Commerce distribution, built with [Druxt](https://druxtjs.org) and [UnoCSS](https://unocss.dev). Browse the catalogue, fill a cart, check out, and share the cart with someone on another phone.
 
-This repository provides:
+[![The shop's front page, with its welcome banner above the new products](docs/poster-wide.webp)](https://stackblitz.com/github/druxt/druxt-example-commerce/tree/1.0.x)
 
-- Drupal 11 with Commerce Kickstart 5 (demo content included)
-- Nuxt 2
-- DruxtSite
+## Try it
 
-The repository is
-[druxt/commerce.demo.druxtjs.org](https://github.com/druxt/commerce.demo.druxtjs.org).
-It has not been renamed to match the starterkit yet, so the clone URL
-below reads differently from the directory it creates.
+[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz_small.svg)](https://stackblitz.com/github/druxt/druxt-example-commerce/tree/1.0.x)
 
-## Getting started
+Or on your own machine, with Node 16 or newer:
 
-Requires [Node 16](.nvmrc) and one of:
+```bash
+git clone https://github.com/druxt/druxt-example-commerce.git
+cd druxt-example-commerce/nuxt
+npm install
+npm run dev:mock
+```
+
+Open <http://localhost:3000>. You don't need Drupal: the shop runs on [recorded responses](https://github.com/Decipher/decoupled-drupal-mock). The cart and the checkout work, no money moves, and orders go when you stop it.
+
+| Catalogue                                                                                       | Shop together                                                                  | Blog                                                             |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| ![The catalogue: products in a grid beside filters for category and price](docs/catalogue.webp) | ![A shared cart, with an item someone else has just added](docs/together.webp) | ![The blog, with its newest post across the top](docs/blog.webp) |
+
+These need a real Drupal:
+
+- Signing in, editing and previews
+- The operator console
+- Moving an order past its checkout
+
+The recorded Drupal takes port 3005. Set `DRUXT_MOCK_PORT` to move it.
+
+## Run it with Drupal
+
+The backend is Drupal 11 with Commerce Kickstart 5 and its demo content. It requires [Node 16](.nvmrc) and one of:
 
 - PHP 8.3 or newer (with the pdo_sqlite extension) + Composer on your
   machine
@@ -35,8 +54,8 @@ On Windows, use the dev container, WSL2, or a container backend - see
 1. Clone the repository, then from the repository root:
 
    ```bash
-   git clone https://github.com/druxt/commerce.demo.druxtjs.org.git quickstart-druxt-commerce
-   cd quickstart-druxt-commerce
+   git clone https://github.com/druxt/druxt-example-commerce.git
+   cd druxt-example-commerce
    npm install
    ```
 
@@ -156,10 +175,10 @@ Any of these work instead, with no changes to the repository:
 through `drupal/.devtools` (PHP built-in server + SQLite) - no
 Docker-in-Docker needed.
 
-| Tool                        | How                                                                                                                                                                    |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| VS Code                     | Clone, open the folder, run **Dev Containers: Reopen in Container**                                                                                                    |
-| [DevPod](https://devpod.sh) | `devpod up https://github.com/druxt/commerce.demo.druxtjs.org --id quickstart-druxt-commerce` (CLI), or add the same URL as a workspace source in DevPod's desktop app |
+| Tool                        | How                                                                                                                                                              |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VS Code                     | Clone, open the folder, run **Dev Containers: Reopen in Container**                                                                                              |
+| [DevPod](https://devpod.sh) | `devpod up https://github.com/druxt/druxt-example-commerce --id druxt-example-commerce` (CLI), or add the same URL as a workspace source in DevPod's desktop app |
 
 First open runs `npm install` at the repository root, which triggers
 the same full setup pipeline as above: frontend dependencies,
@@ -228,7 +247,6 @@ proxies Drupal's paths on the console's origin.
 | ------ | ------------------------------------------------------------------------------------- |
 | `3000` | Nuxt.js                                                                               |
 | `3001` | Operator console                                                                      |
-| `3003` | Storybook                                                                             |
 | `8888` | Drupal (local `.devtools` backend - DDEV serves at its own `*.ddev.site` URL instead) |
 
 ## Tools
@@ -263,14 +281,18 @@ Refer to the documentation for more details: https://ddev.readthedocs.io
 - [lando.dev](https://lando.dev)
 - Config: [drupal/.lando.yml](drupal/.lando.yml)
 
-### @nuxtjs/storybook
+## The recorded Drupal
 
-> Storybook integration with NuxtJS.
+`npm run dev:mock` serves three things together:
 
-Druxt integrates with the Nuxt Storybook module to provide zero-configuration, auto-discovery stories with access to live data from your Drupal backend.
+| Part                                                                                                             | What it answers                                                                                |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [`decoupled-drupal-mock-commerce`](https://github.com/Decipher/decoupled-drupal-mock/tree/HEAD/presets/commerce) | Commerce Kickstart as it installs                                                              |
+| [`nuxt/mock/overlays/`](nuxt/mock/overlays)                                                                      | The landing page's layout and text, and the shop's name, as this repository's Drupal sets them |
+| [`nuxt/mock/extension.mjs`](nuxt/mock/extension.mjs)                                                             | The cart, the checkout and the blog's later pages                                              |
 
-To start Storybook, navigate to the `nuxt` directory and run `npx nuxt storybook`.
+`npm run test:mock` in `nuxt/` replays the recording against the first two. [`nuxt/mock/record.sh`](nuxt/mock/record.sh) records the overlay again, after a change to the landing page in `drupal/.devtools/` or a new version of the preset.
 
 ## License
 
-[MIT](https://github.com/druxt/druxt.js/blob/develop/LICENSE)
+[MIT](LICENSE)

@@ -1,10 +1,15 @@
 require('dotenv').config({ path: '../.env' })
+const { readFileSync } = require('fs')
+const { resolve } = require('path')
 // Visitors' names on the live socket, drawn from the shop rather than the
 // sockets package's own pool.
 const { nameFor } = require('./server/live/names.js')
 const { liveOrigin } = require('./lib/site')
 
 const baseUrl = process.env.BASE_URL || ''
+
+// The Druxt logo, for the screen Nuxt shows while it builds.
+const logo = readFileSync(resolve(__dirname, 'static/druxt.svg'))
 
 // Which paths are Drupal's screens; the production server uses the same test.
 const { isDrupalScreen } = require('./lib/drupal-paths')
@@ -117,6 +122,8 @@ export default async () => ({
     // attaches under `nuxt dev`; server/start.js attaches it in production.
     '@druxt-contrib/sockets',
     localhostListenURL,
+    // The address to open, when a loading page holds the shop's port.
+    '~/scripts/badge.js',
   ],
 
   sockets: {
@@ -131,7 +138,7 @@ export default async () => ({
   // The demo layer's links and notice. Styled here by UnoCSS, so the
   // module's own stylesheet stays out.
   druxtDemo: {
-    source: 'https://github.com/druxt/commerce.demo.druxtjs.org',
+    source: 'https://github.com/druxt/druxt-example-commerce',
     docs: 'https://druxtjs.org',
     notice: 'A demo. Carts and orders are real in Drupal, no money moves, and the daily reset wipes them.',
     css: false,
@@ -185,6 +192,11 @@ export default async () => ({
 
   // Build Configuration: https://go.nuxtjs.dev/config-build
   build: {
+    // Nuxt's loading screen, with the Druxt logo and its colours.
+    loadingScreen: {
+      image: `data:image/svg+xml;base64,${logo.toString('base64')}`,
+      colors: { client: '#108775', modern: '#108775', server: '#3498DB' },
+    },
     // UnoCSS, configured in uno.config.js, applied through PostCSS.
     // `@unocss/nuxt` targets Nuxt 3 and puts ESM into the Nuxt 2 server
     // bundle, which Node cannot parse. `@unocss/webpack` exposes a virtual

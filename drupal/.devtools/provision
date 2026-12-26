@@ -183,94 +183,11 @@ TASK('Enabling the cart and checkout API.');
 drush('pm:install -y commerce_api');
 PASS('Carts, checkout and the renamed product resources served over JSON:API.');
 
-// Layout Builder inline blocks are non-reusable, so Drupal resolves their
-// view access through a host entity looked up in `inline_block_usage`. The
-// Kickstart demo recipe writes the layout sections without ever registering
-// that usage, leaving the table empty, so every inline block returns
-// "Non-reusable blocks must set an access dependency for access control" and
-// a decoupled frontend can read the page's structure but none of its content.
-//
-// This walks the layouts and registers what the recipe did not, using core's
-// own usage service rather than writing to the table directly.
-TASK('Registering inline block usage, which the demo recipe leaves empty.');
-$register = <<<'PHP'
-$usage = \Drupal::service('inline_block.usage');
-$etm = \Drupal::entityTypeManager();
-$added = 0;
-foreach (['node', 'commerce_product'] as $etid) {
-  if (!$etm->hasDefinition($etid)) { continue; }
-  foreach ($etm->getStorage($etid)->loadMultiple() as $entity) {
-    if (!$entity->hasField('layout_builder__layout')) { continue; }
-    foreach ($entity->get('layout_builder__layout') as $item) {
-      $section = $item->section;
-      if (!$section) { continue; }
-      foreach ($section->getComponents() as $component) {
-        $conf = $component->get('configuration');
-        if (empty($conf['id']) || !str_starts_with($conf['id'], 'inline_block:')) { continue; }
-        if (empty($conf['block_id'])) { continue; }
-        $usage->addUsage((int) $conf['block_id'], $entity);
-        $added++;
-      }
-    }
-  }
-}
-echo $added;
-PHP;
-$registered = trim(drush('php:eval %s', $register));
-if ($registered === '' || $registered === '0') {
-  FAIL('No inline block usage was registered. The layouts carry inline blocks, so an empty result means the frontend will not be able to read any of their content.');
-}
-PASS('%s inline block usages registered.', $registered);
-
-// Kickstart's demo landing page is Centarro's pitch for Commerce Kickstart,
-// which is the right content for their demo and the wrong content for this
-// one. Two edits make it a Druxt demo without touching anything structural:
-// the "Content" section says what this site is demonstrating and carries the
-// credit to Centarro, and the "Gallery" section of four unrelated stock
-// photographs comes off the page.
-TASK('Making the landing page a Druxt demo.');
-$content = <<<'PHP'
-$etm = \Drupal::entityTypeManager();
-$bcs = $etm->getStorage('block_content');
-$copy = [
-  3  => ['cklb_title' => 'Decoupled, and still Drupal'],
-  10 => ['cklb_text' => [
-    'value' => '<p>Everything on this page is Drupal Commerce. The catalogue, the prices, the layout of this very section are all edited in Drupal and served over JSON:API. Nuxt renders it, and Druxt is what maps one to the other.</p><p>Built on <a href="https://www.centarro.io/">Commerce Kickstart</a> by Centarro.</p>',
-    'format' => 'basic_html',
-  ]],
-  4  => ['cklb_cta' => ['uri' => 'https://druxtjs.org', 'title' => 'How Druxt works', 'options' => []]],
-];
-$changed = 0;
-foreach ($copy as $id => $fields) {
-  $block = $bcs->load($id);
-  if (!$block) { continue; }
-  foreach ($fields as $name => $value) {
-    if ($block->hasField($name)) { $block->set($name, $value); }
-  }
-  $block->save();
-  $changed++;
-}
-$node = NULL;
-foreach ($etm->getStorage('node')->loadByProperties(['type' => 'cklb_landing_page']) as $candidate) {
-  $node = $candidate;
-  break;
-}
-if ($node && $node->hasField('layout_builder__layout')) {
-  $sections = $node->get('layout_builder__layout')->getSections();
-  foreach (array_reverse(array_keys($sections)) as $delta) {
-    if (($sections[$delta]->getLayoutSettings()['label'] ?? '') === 'Gallery') {
-      $node->get('layout_builder__layout')->removeSection($delta);
-    }
-  }
-  $node->save();
-}
-echo $changed;
-PHP;
-$edited = trim(drush('php:eval %s', $content));
-if ($edited === '' || $edited === '0') {
-  FAIL('The landing page copy was not updated. Kickstart block ids may have changed, in which case the ids in this step need revisiting rather than skipping.');
-}
-PASS('Landing page copy set, Centarro credited, gallery section removed.');
+// The page is Kickstart's own until here: its blocks readable by a visitor,
+// and its gallery of stock photographs off it.
+TASK('Making the landing page readable, without its gallery.');
+drush('php:script %s', __DIR__ . '/landing-page.php');
+PASS('Inline block usage registered, gallery section removed.');
 
 // The content section becomes a split, Centarro beside Druxt, and the
 // testimonial a quote band. See the script for the blocks it adds.

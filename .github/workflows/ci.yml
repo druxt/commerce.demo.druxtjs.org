@@ -167,6 +167,10 @@ jobs:
         working-directory: nuxt
         run: npm install
 
+      - name: The mock's recording matches its preset
+        working-directory: nuxt
+        run: npm run test:mock
+
   # No Cypress suite here (none is configured for this starterkit). The
   # meaningful test is that Commerce Kickstart actually installs with its
   # demo content, that druxt/JSON:API serves real commerce_product data,

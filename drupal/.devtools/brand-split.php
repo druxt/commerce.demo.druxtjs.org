@@ -6,7 +6,7 @@
  * one side, Druxt on the other, each with its logo. Everything is Layout
  * Builder content, so an editor can change either half.
  *
- * Run by provision after the landing page copy. Safe to run again.
+ * Run by provision after landing-page.php. Safe to run again.
  */
 
 use Drupal\block_content\Entity\BlockContent;
