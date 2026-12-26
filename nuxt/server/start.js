@@ -18,6 +18,7 @@ const { pipeline } = require('stream')
 const { spawn } = require('child_process')
 const { attachSockets, purgeHandler } = require('@druxt-contrib/sockets/server')
 const { previewRoute } = require('../lib/site')
+const { visitorAddress } = require('./address')
 const liveHandlers = require('./live/handlers')
 const { nameFor } = require('./live/names')
 const { createDrupalProxy, isDrupalPath, waitForDrupal } = require('./drupal')
@@ -296,7 +297,15 @@ const main = async () => {
       fs.rmSync(path.join(rootDir, name), { recursive: true, force: true })
     }
   }
-  sockets = attachSockets(server, { path: '/_live', drupalUrl, handlers: live, log, name: nameFor })
+  sockets = attachSockets(server, {
+    path: '/_live',
+    drupalUrl,
+    handlers: live,
+    log,
+    name: nameFor,
+    // The package's own reader takes the header's first address, which is the client's to write.
+    address: visitorAddress(),
+  })
   live.watch(sockets)
   if (liveSecret) purge = purgeHandler(sockets, { secret: liveSecret })
   else log('live: DRUXT_SOCKETS_SECRET is not set, so Drupal cannot tell the hub what changed')
