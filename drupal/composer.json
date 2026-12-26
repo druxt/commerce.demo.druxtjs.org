@@ -14,6 +14,10 @@
             "type": "vcs",
             "url": "https://git.drupalcode.org/issue/block_visibility_conditions-3450896.git"
         },
+        "jsonapi_node_preview": {
+            "type": "vcs",
+            "url": "https://git.drupalcode.org/project/jsonapi_node_preview.git"
+        },
         "jquery-ui-touch-punch": {
             "type": "package",
             "package": {
@@ -62,6 +66,7 @@
         "drupal/commerce_api": "^1.0@rc",
         "drupal/commerce_kickstart_demo": "^1.2",
         "drupal/commerce_stock": "^3.0",
+        "drupal/consumer_node_preview": "^1.0@rc",
         "drupal/core-composer-scaffold": "^11",
         "drupal/core-project-message": "^11",
         "drupal/core-recipe-unpack": "^11",
@@ -69,7 +74,7 @@
         "drupal/decoupled_router": "^2.0",
         "drupal/decoupled_settings": "^1.0@beta",
         "drupal/druxt": "^1.3.1",
-        "drupal/jsonapi_node_preview": "^1.0@beta",
+        "drupal/jsonapi_node_preview": "1.0.x-dev",
         "drupal/message": "^1.9",
         "drupal/purge": "^3",
         "drupal/purge_purger_http": "^1",
@@ -142,9 +147,6 @@
         "patches": {
             "drupal/core": {
                 "#2942975 Expose Layout Builder data to REST and JSON:API, rerolled for Drupal 11": "patches/2942975-layout-builder-jsonapi-drupal11.patch"
-            },
-            "drupal/jsonapi_node_preview": {
-                "Issue #3367724: resolve includes from the previewed entity": "patches/3367724-jsonapi-node-preview-includes-mr4.patch"
             },
             "drupal/recipe_installer_kit": {
                 "Install a profile that lists its own recipes on Drupal 11.5": "patches/recipe-installer-kit-drupal-11.5.patch"

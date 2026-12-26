@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "9e21a8192421bdd5fe373708492ed916",
+    "content-hash": "dd758b6a140598b0e31dff6dfda92c02",
     "packages": [
         {
             "name": "amazeeio/drupal_integrations",
@@ -4339,6 +4339,66 @@
             }
         },
         {
+            "name": "drupal/consumer_node_preview",
+            "version": "1.0.0-rc1",
+            "source": {
+                "type": "git",
+                "url": "https://git.drupalcode.org/project/consumer_node_preview.git",
+                "reference": "1.0.0-rc1"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://ftp.drupal.org/files/projects/consumer_node_preview-1.0.0-rc1.zip",
+                "reference": "1.0.0-rc1",
+                "shasum": "9ee31c2806b9deb808c35d6429a635bb88160e1e"
+            },
+            "require": {
+                "drupal/consumers": "^1.17",
+                "drupal/core": "^10.3 || ^11",
+                "drupal/jsonapi_node_preview": "^1.0@beta",
+                "php": ">=8.1"
+            },
+            "require-dev": {
+                "drupal/entity_reference_revisions": "^1.12",
+                "drupal/simple_oauth": "^6.1"
+            },
+            "suggest": {
+                "drupal/simple_oauth": "Accepts the [preview_token] URL token, for a frontend on another site."
+            },
+            "type": "drupal-module",
+            "extra": {
+                "drupal": {
+                    "version": "1.0.0-rc1",
+                    "datestamp": "1794373882",
+                    "security-coverage": {
+                        "status": "not-covered",
+                        "message": "Project has not opted into security advisory coverage!"
+                    }
+                }
+            },
+            "notification-url": "https://packages.drupal.org/8/downloads",
+            "license": [
+                "GPL-2.0-or-later"
+            ],
+            "authors": [
+                {
+                    "name": "Stuart Clark",
+                    "homepage": "https://www.drupal.org/u/deciphered",
+                    "role": "Maintainer"
+                }
+            ],
+            "description": "Shows unsaved content in decoupled frontends from Drupal's Preview button.",
+            "homepage": "https://www.drupal.org/project/consumer_node_preview",
+            "keywords": [
+                "Actively maintained",
+                "Content editing experience"
+            ],
+            "support": {
+                "source": "https://git.drupalcode.org/project/consumer_node_preview",
+                "issues": "https://www.drupal.org/project/issues/consumer_node_preview"
+            }
+        },
+        {
             "name": "drupal/consumers",
             "version": "1.24.0",
             "source": {
@@ -6219,48 +6279,27 @@
         },
         {
             "name": "drupal/jsonapi_node_preview",
-            "version": "1.0.0-beta5",
+            "version": "1.0.x-dev",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/jsonapi_node_preview.git",
-                "reference": "1.0.0-beta5"
+                "reference": "549d52cd156d839b7959648fe12a48b5f18e0b7b"
             },
-            "dist": {
-                "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/jsonapi_node_preview-1.0.0-beta5.zip",
-                "reference": "1.0.0-beta5",
-                "shasum": "ee82c8c6a70e12a7b636367e8a1a3c23c6f41d54"
+            "require-dev": {
+                "drupal/entity_reference_revisions": "^1.12"
             },
-            "require": {
-                "drupal/core": ">=9"
-            },
+            "default-branch": true,
             "type": "drupal-module",
-            "extra": {
-                "drupal": {
-                    "version": "1.0.0-beta5",
-                    "datestamp": "1787313069",
-                    "security-coverage": {
-                        "status": "not-covered",
-                        "message": "Beta releases are not covered by Drupal security advisories."
-                    }
-                }
-            },
-            "notification-url": "https://packages.drupal.org/8/downloads",
             "license": [
                 "GPL-2.0-or-later"
-            ],
-            "authors": [
-                {
-                    "name": "albertosilva",
-                    "homepage": "https://www.drupal.org/user/1194228"
-                }
             ],
             "description": "Exposes node previews in JSON:API.",
             "homepage": "https://www.drupal.org/project/jsonapi_node_preview",
             "support": {
+                "issues": "https://www.drupal.org/project/issues/jsonapi_node_preview",
                 "source": "https://git.drupalcode.org/project/jsonapi_node_preview"
             },
-            "published-time": "2026-08-21T11:50:49+00:00"
+            "time": "2026-12-11T20:02:12+00:00"
         },
         {
             "name": "drupal/jsonapi_resources",
@@ -14765,8 +14804,9 @@
     "minimum-stability": "dev",
     "stability-flags": {
         "drupal/commerce_api": 5,
+        "drupal/consumer_node_preview": 5,
         "drupal/decoupled_settings": 10,
-        "drupal/jsonapi_node_preview": 10
+        "drupal/jsonapi_node_preview": 20
     },
     "prefer-stable": true,
     "prefer-lowest": false,

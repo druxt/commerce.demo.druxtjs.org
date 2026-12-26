@@ -82,20 +82,6 @@ The 2022 patch's own test additions are carried where they applied, but
 `cweagans/composer-patches` 1.x otherwise reports "Could not apply patch!
 Skipping" and continues, leaving a half-patched tree that looks installed.
 
-## `3367724-jsonapi-node-preview-includes-mr4.patch`
-
-Issue: [#3367724](https://www.drupal.org/project/jsonapi_node_preview/issues/3367724),
-[merge request 4](https://git.drupalcode.org/project/jsonapi_node_preview/-/merge_requests/4)
-on `jsonapi_node_preview`.
-
-A preview's `include` resolves from the entity being previewed: references are
-loaded from memory and by revision, not from the last saved revision. Without
-it, a preview of an edited node shows the saved node's images and terms.
-
-This is the merge request's diff at commit `f7820a9e` (25 August 2026),
-unchanged, and it applies to `1.0.0-beta5`. To take a newer push, download
-the diff again, check it, and replace this file.
-
 ## `recipe-installer-kit-drupal-11.5.patch`
 
 From Drupal 11.5, `install_profile_modules()` applies the recipes that an install
