@@ -96,6 +96,14 @@ button { font: inherit; color: inherit; }
   pointer-events: none;
 }
 
+/* A Layout Builder section with no class of its own. Its blocks bring no
+   spacing, so the section and its columns give them the page's. */
+.layout-section { padding: clamp(36px, 5vw, 56px) 0; }
+.layout-section .row > * { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
+.layout-section .row > * > section { width: 100%; }
+/* The split brings its own space below, so the section after it adds none above. */
+.brand-split + .layout-section { padding-top: 0; }
+
 /* Landing page sections Drupal marks by class: the testimonial as a quote
    band, and the content section as Centarro beside Druxt. */
 .quote-band {

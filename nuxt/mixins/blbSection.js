@@ -44,12 +44,19 @@ export default {
       }, {})
     },
 
-    containerClass: ({ settings }) => settings.container || 'container',
+    // Drupal's contained row takes the shop's own page width, so a section
+    // lines up with the header and the products. A full-bleed one keeps its
+    // setting.
+    containerClass: ({ settings }) => {
+      const container = settings.container || 'container'
+      return container === 'container' ? 'wrap' : container
+    },
 
     rowClass: ({ settings }) => ['row', settings.remove_gutters === '1' ? 'g-0' : '']
       .filter(Boolean).join(' '),
 
-    sectionClass: ({ settings }) => settings.section_classes || '',
+    // A section Drupal gives no class of its own still gets the page's rhythm.
+    sectionClass: ({ settings }) => settings.section_classes || 'layout-section',
   },
 
   methods: {
