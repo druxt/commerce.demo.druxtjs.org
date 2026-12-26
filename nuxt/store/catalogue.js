@@ -146,7 +146,12 @@ export const actions = {
         again = false
         commit('unload')
         pending = undefined
-        await dispatch('load')
+        try {
+          await dispatch('load')
+        } catch (error) {
+          // The change that is waiting still gets its read.
+          if (!again) throw error
+        }
       } while (again)
     }
     reloading = read().finally(() => {

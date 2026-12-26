@@ -103,3 +103,18 @@ test('a burst of reloads reads the catalogue once more, not once each', async ()
     ['after']
   )
 })
+
+test('a change that comes in during a reload is read even when that reload fails', async () => {
+  const { state, dispatch, reads, answer, settle } = harness(await freshStore())
+  const burst = [dispatch('catalogue/reload'), dispatch('catalogue/reload')]
+  await settle()
+  reads[0][0].resolve(Promise.reject(new Error('Drupal is down')))
+  await settle()
+  assert.equal(reads.length, 2)
+  await answer(1, 'after')
+  await Promise.all(burst)
+  assert.deepEqual(
+    state.items.map((i) => i.title),
+    ['after']
+  )
+})
