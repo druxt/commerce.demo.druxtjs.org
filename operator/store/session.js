@@ -1,3 +1,5 @@
+import { leaveWhenBack } from '../lib/leave.js'
+
 // The demo session this console holds. Opened on the hub with the operator's
 // token, kept in sessionStorage so a reload keeps the code, ended on the hub.
 const KEY = 'operatorSession'
@@ -110,6 +112,8 @@ export const actions = {
         done()
         commit('opened', { code: m.payload.code, openedAt: Date.now() })
         stored.set(m.payload.code)
+        // Signed out before the answer: the next sign-in attaches.
+        if (!this.$auth.loggedIn) return resolve()
         dispatch('attach').then(resolve)
       })
       const offError = sockets.on('error', (m) => {
@@ -162,24 +166,44 @@ export const actions = {
   },
 
   // Leave the room without ending the session: a sign-out, or a reload that
-  // the next sign-in re-attaches.
+  // the next sign-in re-attaches. A socket can take the message and close
+  // before the hub has it, and a reload keeps the socket's rooms, so the
+  // console leaves again when the socket is next back.
   detach({ state, commit }) {
     stopListening()
-    if (state.attached) this.$sockets.leave(`orders:${state.attached}`)
+    const code = state.attached || stored.get()
+    if (code) {
+      const channel = `orders:${code}`
+      this.$sockets.leave(channel)
+      this.$sockets.send('leave', channel)
+      leaveWhenBack(this.$sockets, [channel], () => channel === `orders:${state.attached}`)
+    }
     commit('attached', '')
   },
 
-  // Ended when the hub says so. A message sent while the socket is down is
+  // The hub ends a session for a console that proved itself, so it claims the
+  // session first. Ended when the hub says so. A message sent while the socket is down is
   // dropped, so without that answer the code stays and End can be tried again.
   end({ state, commit }) {
     if (!state.code) return
     const sockets = this.$sockets
     const channel = `orders:${state.code}`
     return new Promise((resolve, reject) => {
-      const off = sockets.on('ended', (m) => {
-        if (m.channel !== channel) return
+      const offs = []
+      const done = () => {
         clearTimeout(timer)
-        off()
+        offs.forEach((off) => off())
+      }
+      const on = (type, fn) =>
+        offs.push(sockets.on(type, (m) => m.channel === channel && fn(m.payload)))
+      on('orders', () => sockets.send('end', channel, {}))
+      on('error', (p) => {
+        done()
+        if (/ended/.test(p.message)) resolve()
+        else reject(new Error(p.message))
+      })
+      on('ended', () => {
+        done()
         sockets.leave(channel)
         stopListening()
         commit('ended')
@@ -187,10 +211,10 @@ export const actions = {
         resolve()
       })
       const timer = setTimeout(() => {
-        off()
+        done()
         reject(new Error('The live hub did not answer, so the session is still open. Try again.'))
       }, 10000)
-      sockets.send('end', channel, {})
+      sockets.send('claim', channel, { token: bearer(this.$auth) })
     })
   },
 }

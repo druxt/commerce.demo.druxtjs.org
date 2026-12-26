@@ -17,7 +17,7 @@ const orderForToken = async (url, uuid, token) =>
     : null
 const UUID = '0f1a1b1c-0000-4000-8000-000000000001'
 
-const setup = (drupalGet) => {
+const setup = (drupalGet, who = accountOf) => {
   const hub = fakeHub()
   const drupal = {
     post: async () => ({}),
@@ -35,7 +35,7 @@ const setup = (drupalGet) => {
     registry: session.registry,
     drupal,
     drupalUrl: 'http://drupal',
-    accountOf,
+    accountOf: who,
     orderForToken,
   })
   return { hub, session, orders, order, onTags }
@@ -73,6 +73,60 @@ test('a console claims a session with an operator token and gets its orders', as
   assert.equal(errorsTo(hub, 'e').length, 1)
   assert.equal(errorsTo(hub, 'x').length, 1)
   assert.equal(errorsTo(hub, 'op').length, 1)
+})
+
+test('a console that leaves a session hears no more of it until it claims it again', async () => {
+  let answer
+  const slow = async (url, bearer) => {
+    if (bearer === 'slow') await new Promise((resolve) => (answer = resolve))
+    return accountOf(url, bearer === 'slow' ? operatorToken : bearer)
+  }
+  const s = setup(undefined, slow)
+  const { hub, session, orders } = s
+  const { op, code } = await openSession(s)
+  const channel = `orders:${code}`
+  await hub.enter(orders, channel, op)
+  await orders.message(hub, channel, op, 'claim', { token: operatorToken })
+  assert.ok(session.registry.get(code).consoles.has('op'))
+  await hub.exit(orders, channel, op)
+  await hub.enter(orders, channel, op)
+  hub.sent.length = 0
+  const visitor = client('v')
+  await hub.enter(session, `session:${code}`, visitor)
+  await session.message(hub, `session:${code}`, visitor, 'placed', { uuid: UUID, token: 'cart-1' })
+  await orders.message(hub, channel, op, 'end', {})
+  assert.ok(session.registry.get(code))
+  assert.deepEqual(
+    hub.sent.filter((m) => m.to === 'op'),
+    []
+  )
+  // Gone again before Drupal says who it is, the claim is over too.
+  const claim = orders.message(hub, channel, op, 'claim', { token: 'slow' })
+  while (!answer) await new Promise((resolve) => setImmediate(resolve))
+  await hub.exit(orders, channel, op)
+  await hub.enter(orders, channel, op)
+  answer()
+  await claim
+  assert.deepEqual(
+    hub.sent.filter((m) => m.to === 'op'),
+    []
+  )
+  await orders.message(hub, channel, op, 'claim', { token: operatorToken })
+  assert.equal(hub.sent.filter((m) => m.to === 'op' && m.type === 'orders').length, 1)
+})
+
+test('a claim brings the count of visitors who came before it', async () => {
+  const s = setup()
+  const { hub, session, orders } = s
+  const { op, code } = await openSession(s)
+  await hub.enter(session, `session:${code}`, client('v'))
+  await hub.enter(orders, `orders:${code}`, op)
+  await orders.message(hub, `orders:${code}`, op, 'claim', { token: operatorToken })
+  const counts = hub.sent.filter((m) => m.to === 'op' && m.type === 'counts')
+  assert.deepEqual(
+    counts.map((m) => m.payload.visitors),
+    [1]
+  )
 })
 
 test('an order room needs the cart token, and the claim brings the state', async () => {

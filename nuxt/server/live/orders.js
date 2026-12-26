@@ -13,6 +13,7 @@
  * proved anything, and it hears nothing.
  */
 const { isCode } = require('./code')
+const { visits } = require('./visits')
 const { UUID } = require('./drupal')
 
 const ORDER_TAG = /^commerce_order:(\d+)$/
@@ -48,6 +49,7 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
   // How often each open room was told a state, so a claim that was still
   // reading Drupal can see that a newer state went out before it.
   const told = new Map()
+  const watching = visits()
   let hubApi = null
 
   const fail = (hub, client, channel, message) =>
@@ -65,6 +67,15 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
       hubApi = hub
     },
 
+    // A console that signed out can come back to the room as nobody, so its
+    // proof goes with it.
+    leave(hub, channel, client) {
+      const code = channel.slice('orders:'.length)
+      if (!registry.get(code)) return
+      watching.leave(client, channel)
+      registry.dropConsole(code, client.id)
+    },
+
     async message(hub, channel, client, type, payload = {}) {
       hubApi = hub
       const code = channel.slice('orders:'.length)
@@ -79,7 +90,9 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
       }
       if (type !== 'claim') return
       if (!session) return fail(hub, client, channel, 'That demo session has ended.')
+      const here = watching.start(client, channel)
       const account = await accountOf(drupalUrl, payload.token)
+      if (!here()) return
       if (!account || !account.roles.includes('operator')) {
         return fail(hub, client, channel, 'Only an operator can watch a session.')
       }
@@ -88,6 +101,8 @@ const ordersHandler = ({ registry, drupal, drupalUrl, accountOf, orderForToken, 
         code,
         orders: [...session.orders.entries()].map(([uuid, o]) => ({ uuid, ...o })),
       })
+      // Visitors who came while Drupal was asked were counted without it.
+      hub.send(client, 'counts', channel, { visitors: registry.visitors(code) })
     },
   }
 
