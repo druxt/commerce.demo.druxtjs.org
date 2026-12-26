@@ -82,6 +82,8 @@ test('a visitor joins by code, reports a placed order, and only consoles hear it
   const code = await open(handler, hub, op)
   // The console watches the session's orders once it has claimed that room.
   await hub.enter({}, `orders:${code}`, op)
+  assert.equal(handler.registry.get(code).consoles.size, 0)
+  handler.registry.allowConsole(code, op.id)
   const visitor = client('v')
   await hub.enter(handler, `session:${code}`, visitor)
   assert.equal(errorsTo(hub, 'v').length, 0)
@@ -165,6 +167,7 @@ test('consoles hear the visitor count move, and an end closes the session', asyn
   const op = client('op')
   const code = await open(handler, hub, op)
   await hub.enter({}, `orders:${code}`, op)
+  handler.registry.allowConsole(code, op.id)
   const visitor = client('v')
   await hub.enter(handler, `session:${code}`, visitor)
   const counts = hub.sent.filter((m) => m.type === 'counts')
